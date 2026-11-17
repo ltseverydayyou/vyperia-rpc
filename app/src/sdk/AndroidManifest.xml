@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <meta-data android:name="socialApplicationId" android:value="discord-${discordApplicationId}"/>
+        <activity android:name="com.discord.socialsdk.AuthenticationActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="discord-${discordApplicationId}"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

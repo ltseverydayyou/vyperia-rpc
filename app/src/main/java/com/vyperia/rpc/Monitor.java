@@ -11,7 +11,9 @@ public final class Monitor extends Service {
     static final String PREF="rpc", STOP="com.vyperia.rpc.STOP", CLEAR="com.vyperia.rpc.CLEAR", RESTART="com.vyperia.rpc.RESTART";
     static volatile boolean running;
     private final Handler h=new Handler(Looper.getMainLooper());
-    private LocalRpc rpc;
+    private RpcTransport rpc;
+    private LocalRpc.Events rpcEvents;
+    private String transportMode="local";
     private IconResolver icons;
     private SharedPreferences prefs;
     private UsageStatsManager usage;
@@ -30,14 +32,18 @@ public final class Monitor extends Service {
     @Override public void onCreate(){
         super.onCreate();prefs=getSharedPreferences(PREF,MODE_PRIVATE);usage=getSystemService(UsageStatsManager.class);
         icons=new IconResolver(this,getSharedPreferences("icon_cache",MODE_PRIVATE));
-        rpc=new LocalRpc(this,h,new LocalRpc.Events(){
+        rpcEvents=new LocalRpc.Events(){
             public void status(String s){prefs.edit().putString("rpcStatus",s).apply();}
             public void ready(){sent=null;if(clearing)sendClear();else publish();}
             public void result(boolean clear,boolean ok){if(clearing&&clear){int gen=clearEpoch;h.postDelayed(()->{if(clearing&&gen==clearEpoch)finishClear(ok);},ok?750:0);}}
-        });
+        };
+        transportMode=mode();rpc=createTransport(transportMode);
         NotificationManager nm=getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("monitor","Rich Presence monitoring",NotificationManager.IMPORTANCE_LOW));
     }
+    private String mode(){return "standalone".equals(prefs.getString("connectionMode","local"))&&SocialNative.available(this)?"standalone":"local";}
+    private RpcTransport createTransport(String mode){return "standalone".equals(mode)?new SdkRpc(this,rpcEvents):new LocalRpc(this,h,rpcEvents);}
+    private String configId(){return "standalone".equals(transportMode)?Long.toString(SocialNative.appId(this)):prefs.getString("appId","");}
     @Override public int onStartCommand(Intent i,int flags,int id){
         String action=i==null?null:i.getAction();
         if(STOP.equals(action)||CLEAR.equals(action)||RESTART.equals(action)){
@@ -54,22 +60,25 @@ public final class Monitor extends Service {
         h.removeCallbacks(tick);
         prefs.edit().putBoolean("enabled",false).putString("rpcStatus","Clearing Discord activity...").apply();
         getSystemService(NotificationManager.class).notify(7,notification("Clearing Discord activity"));
-        long id=appId(configured.isEmpty()?prefs.getString("appId",""):configured);
+        long id=appId(configured.isEmpty()?configId():configured);
         if(id==0){finishClear(false);return;}
         if(rpc.active())sendClear();else{rpc.close();rpc.connect(id);}
         h.postDelayed(()->{if(clearing&&gen==clearEpoch)finishClear(false);},15000);
+        h.post(clearPoll);
     }
+    private final Runnable clearPoll=new Runnable(){public void run(){if(clearing){rpc.poll();if(clearing)h.postDelayed(this,250);}}};
     private void sendClear(){
         if(!rpc.set(null,null,null,0,null))finishClear(false);
+        else if(rpc instanceof SdkRpc){int gen=clearEpoch;h.postDelayed(()->{if(clearing&&gen==clearEpoch)finishClear(false);},1500);}
     }
     private void finishClear(boolean ok){
         if(!clearing)return;
-        clearing=false;++clearEpoch;
+        clearing=false;++clearEpoch;h.removeCallbacks(clearPoll);
         rpc.close();sent=null;retry=0;
-        finalStatus=ok?"Discord acknowledged activity clear":"Clear not confirmed. Check Discord activity settings or restart Discord.";
+        finalStatus=ok?"Discord acknowledged activity clear":rpc instanceof SdkRpc?"Standalone disconnected; clear not acknowledged":"Clear not confirmed. Check Discord activity settings or restart Discord.";
         prefs.edit().putString("rpcStatus",finalStatus).putString("detected","").putString("detectedPkg","").putString("liveDetails","").putString("liveState","").putString("iconStatus","").apply();
         if(resumeAfterClear){
-            resumeAfterClear=false;finalStatus=null;current="";tracker.reset();initial=true;configured="";
+            resumeAfterClear=false;finalStatus=null;current="";tracker.reset();initial=true;configured="";transportMode=mode();rpc=createTransport(transportMode);
             prefs.edit().putBoolean("enabled",true).apply();h.post(tick);
         }else stopSelf();
     }
@@ -82,10 +91,13 @@ public final class Monitor extends Service {
     private void update(){
         if(!allowed(this)){prefs.edit().putBoolean("enabled",false).putString("rpcStatus","Usage access required").apply();beginClear(false);return;}
         long now=System.currentTimeMillis();
-        String config=prefs.getString("appId","");
+        String wantedMode=mode();
+        if(!transportMode.equals(wantedMode)){if(rpc.active()){beginClear(true);return;}rpc.close();transportMode=wantedMode;rpc=createTransport(transportMode);configured="";retry=0;sent=null;}
+        String config=configId();
         if(!config.equals(configured)){if(!configured.isEmpty()&&rpc.active()){beginClear(true);return;}configured=config;rpc.close();sent=null;retry=0;}
         long appId=appId(config);
         if(appId!=0&&!rpc.connecting()&&now>=retry){retry=now+15000;rpc.connect(appId);}
+        rpc.poll();
         if(appId==0)prefs.edit().putString("rpcStatus","Enter your Discord application ID").apply();
         if(!initial&&now<scan){tracker.reset();initial=true;}
         long from=initial?now-86400000L:scan;

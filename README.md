@@ -37,3 +37,20 @@ Official RPC requirements: https://github.com/discord/discord-api-docs/blob/main
 ## Multi-window tracking
 
 Paused activities remain tracked until Android reports ACTIVITY_STOPPED. The current eligible app stays selected while visible, even when a floating window or another selected app gains focus. A different eligible app takes over once the previous app stops. A configurable background grace period (off, 30 seconds, 2 minutes or 5 minutes) covers short full-screen app switches and vendor lifecycle quirks. Screen lock still clears immediately. Android does not expose a reliable unrestricted cross-app process list to ordinary apps, so this is lifecycle-based rather than claiming that cached processes are actively playing. See https://developer.android.com/develop/ui/views/layout/support-multi-window-mode.
+
+## Standalone Social SDK preview (development branch only)
+
+This branch prepares an optional authenticated Discord connection alongside the existing local RPC. It is not a released or verified standalone APK.
+
+Prerequisites: obtain approval for the intended application/use from Discord, enable Social SDK for the registered application, enable Public Client for this test build, configure the mobile OAuth redirect as specified in the official guide, and download the official Android SDK AAR. Do not commit or redistribute the AAR separately.
+
+With Android Studio/Gradle, Android SDK 36, NDK and CMake installed:
+
+    gradle :app:assembleDebug -PdiscordSdkAar=/absolute/path/discord_partner_sdk.aar -PdiscordApplicationId=YOUR_APPLICATION_ID
+
+The standalone edition uses the registered application's fixed ID for mobile deep-link authorization. The normal Termux build script continues to build local-only APKs. OAuth linking uses SDK-managed PKCE, and the SDK bearer and refresh tokens are held only in the process memory. No credentials are extracted from Discord or placed in source. Reauthorization is needed after process death. Explicit status selection is optional and defaults to not changing the status. Native compilation, authentication, status, reconnect and foreground-service behavior require validation with the official SDK before shipping; standalone clear has no server-acknowledgement callback.
+
+Official setup:
+- https://discord.com/developers/applications
+- https://docs.discord.com/developers/discord-social-sdk/development-guides/account-linking-on-mobile
+- https://discord.com/developers/docs/social-sdk/classdiscordpp_1_1Client.html

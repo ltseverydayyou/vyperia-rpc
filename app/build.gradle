@@ -1,0 +1,51 @@
+plugins {
+    id 'com.android.application'
+}
+def sdkFile = providers.gradleProperty('discordSdkAar').orNull
+def discordId = providers.gradleProperty('discordApplicationId').orNull
+if (!sdkFile || !file(sdkFile).isFile()) {
+    throw new GradleException('Supply the official Android Social SDK AAR with -PdiscordSdkAar=/absolute/path/discord_partner_sdk.aar')
+}
+if (!discordId || !(discordId ==~ /[0-9]{17,20}/)) {
+    throw new GradleException('Supply the approved Discord application ID with -PdiscordApplicationId=...')
+}
+android {
+    namespace 'com.vyperia.rpc'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.vyperia.rpc'
+        minSdk 29
+        targetSdk 36
+        versionCode 5
+        versionName '1.0.0'
+        manifestPlaceholders = [discordApplicationId: discordId]
+        ndk { abiFilters 'arm64-v8a' }
+        externalNativeBuild {
+            cmake {
+                cppFlags '-std=c++20'
+                arguments '-DANDROID_STL=c++_shared'
+            }
+        }
+    }
+    buildFeatures { prefab true }
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+    sourceSets.main.manifest.srcFile 'src/main/AndroidManifest.xml'
+    sourceSets.release.manifest.srcFile 'src/sdk/AndroidManifest.xml'
+    sourceSets.debug.manifest.srcFile 'src/sdk/AndroidManifest.xml'
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildTypes {
+        release { minifyEnabled false }
+    }
+}
+dependencies {
+    implementation files(sdkFile)
+    implementation 'androidx.browser:browser:1.8.0'
+}

@@ -17,7 +17,7 @@ import java.util.*;
 public class MainActivity extends Activity{
     private final int bg=0xff15101f, panel=0xff251c34, accent=0xffc6a5ff, muted=0xffbdb0d0;
     private LinearLayout body;
-    private TextView status,game,timer,access,battery,liveDetails,iconStatus;
+    private TextView status,game,timer,access,battery,liveDetails,iconStatus,socialStatus;
     private ImageView appIcon;
     private String shownPkg="";
     private Button toggle;
@@ -48,7 +48,7 @@ public class MainActivity extends Activity{
         status=text("Stopped",14,muted);live.addView(status);gap(live,8);toggle=button(live,"Start monitoring",()->{
             if(Monitor.running){rpcAction(Monitor.STOP);return;}
             if(!Monitor.allowed(this)){startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));return;}
-            if(Monitor.appId(id.getText().toString())==0){id.setError("Enter your registered application ID");return;}
+            if(standalone()){if(!SocialNative.available(this)||SocialNative.authState()!=2){Toast.makeText(this,"Link Discord first",Toast.LENGTH_LONG).show();return;}}else if(Monitor.appId(id.getText().toString())==0){id.setError("Enter your registered application ID");return;}
             save();startForegroundService(new Intent(this,Monitor.class));
             if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},8);
         });
@@ -61,6 +61,32 @@ public class MainActivity extends Activity{
 
         button(setup,"Save configuration",()->{if(Monitor.appId(id.getText().toString())==0){id.setError("Invalid application ID");return;}save();Toast.makeText(this,"Saved",Toast.LENGTH_SHORT).show();});
         button(setup,"Discord Developer Portal",()->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://discord.com/developers/applications"))));
+        if(SocialNative.available(this)){
+            LinearLayout social=card();social.addView(text("STANDALONE RPC (PREVIEW)",12,accent));gap(social,6);
+            Switch standalone=new Switch(this);standalone.setText("Use authenticated standalone RPC");standalone.setTextColor(Color.WHITE);standalone.setChecked(standalone());social.addView(standalone);
+            standalone.setOnCheckedChangeListener((v,on)->{p.edit().putString("connectionMode",on?"standalone":"local").apply();});
+            socialStatus=text("Not linked",14,muted);social.addView(socialStatus);
+            button(social,"Link Discord account",()->{
+                if(Monitor.running){Toast.makeText(this,"Stop monitoring before linking",Toast.LENGTH_LONG).show();return;}
+                if(!SocialNative.init(this)){Toast.makeText(this,"Social SDK initialization failed",Toast.LENGTH_LONG).show();return;}
+                SocialNative.authorize(SocialNative.appId(this));SocialNative.startPump();
+            });
+            button(social,"Forget linked session",()->{
+                if(Monitor.running){Toast.makeText(this,"Stop monitoring before forgetting the session",Toast.LENGTH_LONG).show();return;}
+                SocialNative.forget();
+            });
+            social.addView(text("Online status while connected",14,Color.WHITE));
+            Spinner online=new Spinner(this);
+            String[] statuses={"Do not change status","Online","Idle","Do not disturb","Invisible"};
+            ArrayAdapter<String> statusAdapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,statuses);
+            statusAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);online.setAdapter(statusAdapter);
+            online.setSelection(Math.max(0,Math.min(4,p.getInt("socialStatus",-1)+1)));social.addView(online);
+            online.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+                public void onItemSelected(android.widget.AdapterView<?> parent,View view,int index,long itemId){p.edit().putInt("socialStatus",index-1).apply();}
+                public void onNothingSelected(android.widget.AdapterView<?> parent){}
+            });
+            social.addView(text("Uses the official Discord authorization screen. Linking is held in memory and must be repeated after the process is killed. Disconnecting ends this app's session; it does not change other Discord clients.",13,muted));
+        }
         LinearLayout presence=card();presence.addView(text("ACTIVITY CUSTOMIZATION",12,accent));gap(presence,6);
         Switch custom=new Switch(this);custom.setText("Use custom activity details");custom.setTextColor(Color.WHITE);custom.setChecked(p.getBoolean("customDetails",false));presence.addView(custom);
         details=field(presence,"Custom details",p.getString("details","Mobile gaming"));
@@ -132,8 +158,10 @@ public class MainActivity extends Activity{
     private void save(){p.edit().putString("appId",id.getText().toString().trim()).apply();savePresence();}
     private void savePresence(){p.edit().putString("details",details.getText().toString().trim()).putString("state",state.getText().toString().trim()).putString("image",image.getText().toString().trim()).apply();}
     private void openBatterySettings(){startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));}
+    private boolean standalone(){return SocialNative.available(this)&&"standalone".equals(p.getString("connectionMode","local"));}
     private void rpcAction(String action){
-        if(Monitor.appId(p.getString("appId",""))==0){Toast.makeText(this,"Save your Discord application ID first",Toast.LENGTH_LONG).show();return;}
+        if(standalone()&&SocialNative.authState()!=2){Toast.makeText(this,"Link Discord first",Toast.LENGTH_LONG).show();return;}
+        if(!standalone()&&Monitor.appId(p.getString("appId",""))==0){Toast.makeText(this,"Save your Discord application ID first",Toast.LENGTH_LONG).show();return;}
         startForegroundService(new Intent(this,Monitor.class).setAction(action));
     }
     private void choose(boolean block){
@@ -175,6 +203,7 @@ public class MainActivity extends Activity{
         new AlertDialog.Builder(this).setTitle(block?"Excluded apps":"Additional tracked apps").setView(wrap).setPositiveButton("Save",(d,w)->p.edit().putStringSet(key,picked).apply()).setNegativeButton("Cancel",null).show();
     }
     private final Runnable refresh=new Runnable(){public void run(){
+        if(socialStatus!=null)socialStatus.setText(SocialNative.status());
         String name=p.getString("detected","");game.setText(name.isEmpty()?"No game detected":name);
         String pkg=p.getString("detectedPkg","");
         if(!pkg.equals(shownPkg)){shownPkg=pkg;try{appIcon.setImageDrawable(getPackageManager().getApplicationIcon(pkg));}catch(Exception e){appIcon.setImageResource(R.drawable.ic_rpc);}}

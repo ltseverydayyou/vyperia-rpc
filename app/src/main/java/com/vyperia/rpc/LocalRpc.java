@@ -5,7 +5,7 @@ import android.os.*;
 import org.json.*;
 import java.util.UUID;
 
-final class LocalRpc {
+final class LocalRpc implements RpcTransport {
     static final String PREFIX="com.discord.socialsdk.rpc.";
     interface Events { void status(String status); void ready(); void result(boolean clearing,boolean ok); }
     private final Context ctx;
@@ -21,9 +21,9 @@ final class LocalRpc {
     LocalRpc(Context ctx, Handler main, Events events) {
         this.ctx=ctx; this.main=main; this.events=events;
     }
-    boolean active(){return ready && conn!=null && conn.isBinderAlive();}
-    boolean connecting(){return link!=null;}
-    void connect(long appId) {
+    public boolean active(){return ready && conn!=null && conn.isBinderAlive();}
+    public boolean connecting(){return link!=null;}
+    public void connect(long appId) {
         close(); id=appId;
         final int gen=++epoch;
         final Binder callback=new Binder(){
@@ -77,7 +77,7 @@ final class LocalRpc {
             }
         }catch(Exception e){events.status("Unrecognized Discord RPC response");}
     }
-    boolean set(String name,String details,String state,long start,String image){
+    public boolean set(String name,String details,String state,long start,String image){
         if(!active())return false;
         try{
             JSONObject act=null;
@@ -99,7 +99,7 @@ final class LocalRpc {
             r.readException();
         }finally{d.recycle();r.recycle();}
     }
-    void close(){
+    public void close(){
         ++epoch;ready=false;pending=null;
         if(conn!=null){try{send(2,null);}catch(Exception ignored){}conn=null;}
         if(link!=null){try{ctx.unbindService(link);}catch(Exception ignored){}link=null;}

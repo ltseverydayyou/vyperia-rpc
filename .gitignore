@@ -3,3 +3,9 @@ app/build/
 *.idsig
 local.properties
 .gradle/
+*.aar
+*.so
+.cxx/
+app/.cxx/
+build/
+discord-sdk/
