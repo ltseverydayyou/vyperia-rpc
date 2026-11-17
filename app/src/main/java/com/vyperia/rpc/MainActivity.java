@@ -46,12 +46,15 @@ public class MainActivity extends Activity{
         game=text("No game detected",23,Color.WHITE);game.setTypeface(null,Typeface.BOLD);desc.addView(game);timer=text("",14,muted);desc.addView(timer);
         liveDetails=text("",14,muted);live.addView(liveDetails);iconStatus=text("",12,muted);live.addView(iconStatus);gap(live,12);
         status=text("Stopped",14,muted);live.addView(status);gap(live,8);toggle=button(live,"Start monitoring",()->{
-            if(Monitor.running){p.edit().putBoolean("enabled",false).apply();stopService(new Intent(this,Monitor.class));return;}
+            if(Monitor.running){rpcAction(Monitor.STOP);return;}
             if(!Monitor.allowed(this)){startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));return;}
             if(Monitor.appId(id.getText().toString())==0){id.setError("Enter your registered application ID");return;}
             save();startForegroundService(new Intent(this,Monitor.class));
             if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},8);
         });
+        button(live,"Clear Discord activity & stop",()->rpcAction(Monitor.CLEAR));
+        button(live,"Restart RPC connection",()->rpcAction(Monitor.RESTART));
+        live.addView(text("Clear removes this RPC session, even if monitoring is stopped. Other Discord sessions and native activities must be cleared in Discord.",13,muted));
         LinearLayout setup=card();setup.addView(text("DISCORD CONNECTION",12,accent));gap(setup,5);
         setup.addView(text("Use an application ID you own. No token or password is needed.",14,muted));
         id=field(setup,"Discord application ID",p.getString("appId",""));id.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
@@ -69,15 +72,28 @@ public class MainActivity extends Activity{
         presence.addView(text("Off: Vyperia manages the game name, details and Android state automatically.",13,muted));gap(presence,12);
         presence.addView(text("MAIN ACTIVITY IMAGE",12,accent));
         RadioGroup modes=new RadioGroup(this);modes.setOrientation(1);presence.addView(modes);
-        String[] labels={"Discord application icon (default)","Automatic app icon from Google Play","Custom image"};
+        String[] labels={"Discord application icon (default)","Automatic installed app icon","Custom image"};
         String[] values={"default","auto","custom"};
         String selected=p.getString("iconMode","default");
+        if("auto".equals(selected)&&!p.getBoolean("iconUploadConsent",false)){selected="default";p.edit().putString("iconMode","default").apply();}
         for(int n=0;n<labels.length;n++){RadioButton r=new RadioButton(this);r.setId(101+n);r.setText(labels[n]);r.setTextColor(Color.WHITE);modes.addView(r);if(values[n].equals(selected))modes.check(101+n);}
         image=field(presence,"Image asset key or HTTPS URL",p.getString("image",""));
         image.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(300)});
         image.setEnabled("custom".equals(selected));
-        modes.setOnCheckedChangeListener((g,which)->{String mode=values[which-101];p.edit().putString("iconMode",mode).apply();image.setEnabled("custom".equals(mode));});
-        presence.addView(text("Automatic icons look up the foreground app package on Google Play. No local icon files are uploaded. Apps without a listing use the Discord icon.",13,muted));
+        modes.setOnCheckedChangeListener((g,which)->{
+            if(which<101||which>103)return;
+            String mode=values[which-101];
+            if("auto".equals(mode)&&!p.getBoolean("iconUploadConsent",false)){
+                new AlertDialog.Builder(this).setTitle("Use installed app icons?")
+                    .setMessage("Discord requires a public image URL. Vyperia will render the detected app's icon and upload only that PNG to Litterbox (Catbox) for up to 72 hours. Anyone with the URL can view it. No APK, app name, package name or account credentials are uploaded. The host can see your IP. This is optional.")
+                    .setPositiveButton("Enable icon uploads",(d,w)->{p.edit().putBoolean("iconUploadConsent",true).putString("iconMode","auto").apply();image.setEnabled(false);})
+                    .setNegativeButton("Cancel",(d,w)->modes.check(101)).setOnCancelListener(d->modes.check(101)).show();
+                return;
+            }
+            p.edit().putString("iconMode",mode).apply();image.setEnabled("custom".equals(mode));
+        });
+        button(presence,"Disable icon uploads",()->{p.edit().putBoolean("iconUploadConsent",false).putString("iconMode","default").apply();modes.check(101);image.setEnabled(false);});
+        presence.addView(text("Automatic mode uses the actual installed icon, including sideloaded apps. A temporary public URL is required. If hosting fails, Discord uses its application icon.",13,muted));
         button(presence,"Save presence settings",()->{savePresence();Toast.makeText(this,"Presence settings saved",Toast.LENGTH_SHORT).show();});
         LinearLayout power=card();power.addView(text("BACKGROUND & BATTERY",12,accent));gap(power,6);
         battery=text("",14,muted);power.addView(battery);
@@ -102,15 +118,47 @@ public class MainActivity extends Activity{
     private void save(){p.edit().putString("appId",id.getText().toString().trim()).apply();savePresence();}
     private void savePresence(){p.edit().putString("details",details.getText().toString().trim()).putString("state",state.getText().toString().trim()).putString("image",image.getText().toString().trim()).apply();}
     private void openBatterySettings(){startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));}
+    private void rpcAction(String action){
+        if(Monitor.appId(p.getString("appId",""))==0){Toast.makeText(this,"Save your Discord application ID first",Toast.LENGTH_LONG).show();return;}
+        startForegroundService(new Intent(this,Monitor.class).setAction(action));
+    }
     private void choose(boolean block){
         String key=block?"deny":"allow";
         Set<String> picked=new HashSet<>(p.getStringSet(key,Collections.emptySet()));
-        ArrayList<ResolveInfo> apps=new ArrayList<>(getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0));
-        apps.sort(Comparator.comparing(a->a.loadLabel(getPackageManager()).toString(),String.CASE_INSENSITIVE_ORDER));
-        ArrayList<String> pkgs=new ArrayList<>(),names=new ArrayList<>();
-        for(ResolveInfo a:apps){String pkg=a.activityInfo.packageName;if(pkgs.contains(pkg)||pkg.equals(getPackageName())||pkg.equals("com.discord"))continue;pkgs.add(pkg);names.add(a.loadLabel(getPackageManager())+"\n"+pkg);}
-        boolean[] sel=new boolean[pkgs.size()];for(int n=0;n<sel.length;n++)sel[n]=picked.contains(pkgs.get(n));
-        new AlertDialog.Builder(this).setTitle(block?"Excluded apps":"Additional tracked apps").setMultiChoiceItems(names.toArray(new String[0]),sel,(d,n,c)->{if(c)picked.add(pkgs.get(n));else picked.remove(pkgs.get(n));}).setPositiveButton("Save",(d,w)->p.edit().putStringSet(key,picked).apply()).setNegativeButton("Cancel",null).show();
+        PackageManager pm=getPackageManager();
+        ArrayList<ResolveInfo> apps=new ArrayList<>(pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0));
+        apps.sort(Comparator.comparing(a->a.loadLabel(pm).toString(),String.CASE_INSENSITIVE_ORDER));
+        ArrayList<ResolveInfo> all=new ArrayList<>(),visible=new ArrayList<>();
+        Set<String> seen=new HashSet<>();
+        for(ResolveInfo a:apps){String pkg=a.activityInfo.packageName;if(pkg.equals(getPackageName())||pkg.equals("com.discord")||!seen.add(pkg))continue;all.add(a);}
+        visible.addAll(all);
+        LinearLayout wrap=new LinearLayout(this);wrap.setOrientation(1);wrap.setPadding(dp(12),0,dp(12),0);
+        EditText search=field(wrap,"Search apps or package names","");
+        TextView count=text("",13,muted);wrap.addView(count);
+        ListView list=new ListView(this);wrap.addView(list,new LinearLayout.LayoutParams(-1,dp(380)));
+        BaseAdapter adapter=new BaseAdapter(){
+            public int getCount(){return visible.size();}
+            public Object getItem(int n){return visible.get(n);}
+            public long getItemId(int n){return n;}
+            public View getView(int n,View old,ViewGroup parent){
+                ResolveInfo a=visible.get(n);String pkg=a.activityInfo.packageName;
+                LinearLayout row=new LinearLayout(MainActivity.this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(6),dp(7),dp(6),dp(7));
+                ImageView icon=new ImageView(MainActivity.this);try{icon.setImageDrawable(pm.getApplicationIcon(pkg));}catch(Exception e){icon.setImageResource(R.drawable.ic_rpc);}
+                row.addView(icon,new LinearLayout.LayoutParams(dp(42),dp(42)));
+                LinearLayout labels=new LinearLayout(MainActivity.this);labels.setOrientation(1);labels.setPadding(dp(12),0,dp(6),0);row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
+                labels.addView(text(a.loadLabel(pm).toString(),15,Color.WHITE));labels.addView(text(pkg,11,muted));
+                CheckBox check=new CheckBox(MainActivity.this);check.setChecked(picked.contains(pkg));check.setClickable(false);check.setFocusable(false);row.addView(check);
+                row.setOnClickListener(v->{if(!picked.add(pkg))picked.remove(pkg);check.setChecked(picked.contains(pkg));count.setText(picked.size()+" selected");});
+                return row;
+            }
+        };
+        list.setAdapter(adapter);count.setText(picked.size()+" selected");
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int st,int c,int a){}
+            public void onTextChanged(CharSequence s,int st,int before,int c){String q=s.toString().toLowerCase(Locale.ROOT);visible.clear();for(ResolveInfo a:all)if(a.loadLabel(pm).toString().toLowerCase(Locale.ROOT).contains(q)||a.activityInfo.packageName.toLowerCase(Locale.ROOT).contains(q))visible.add(a);adapter.notifyDataSetChanged();}
+            public void afterTextChanged(android.text.Editable e){}
+        });
+        new AlertDialog.Builder(this).setTitle(block?"Excluded apps":"Additional tracked apps").setView(wrap).setPositiveButton("Save",(d,w)->p.edit().putStringSet(key,picked).apply()).setNegativeButton("Cancel",null).show();
     }
     private final Runnable refresh=new Runnable(){public void run(){
         String name=p.getString("detected","");game.setText(name.isEmpty()?"No game detected":name);
@@ -121,7 +169,7 @@ public class MainActivity extends Activity{
         PowerManager pm=getSystemService(PowerManager.class);
         battery.setText(pm.isIgnoringBatteryOptimizations(getPackageName())?"Battery optimization exemption granted":"Battery optimization enabled - may interrupt monitoring");
         long secs=Math.max(0,System.currentTimeMillis()/1000-p.getLong("start",0));timer.setText(name.isEmpty()?"Waiting for activity":String.format(Locale.ROOT,"%02d:%02d:%02d elapsed",secs/3600,(secs/60)%60,secs%60));
-        status.setText(Monitor.running?p.getString("rpcStatus","Starting"):"Stopped");access.setText(Monitor.allowed(MainActivity.this)?"Usage access granted":"Usage access required");toggle.setText(Monitor.running?"Stop monitoring":"Start monitoring");h.postDelayed(this,1000);
+        status.setText(p.getString("rpcStatus",Monitor.running?"Starting":"Stopped"));access.setText(Monitor.allowed(MainActivity.this)?"Usage access granted":"Usage access required");toggle.setText(Monitor.running?"Stop monitoring":"Start monitoring");h.postDelayed(this,1000);
     }};
     @Override protected void onDestroy(){h.removeCallbacksAndMessages(null);super.onDestroy();}
 }

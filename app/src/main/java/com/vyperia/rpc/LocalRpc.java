@@ -7,7 +7,7 @@ import java.util.UUID;
 
 final class LocalRpc {
     static final String PREFIX="com.discord.socialsdk.rpc.";
-    interface Events { void status(String status); void ready(); }
+    interface Events { void status(String status); void ready(); void result(boolean clearing,boolean ok); }
     private final Context ctx;
     private final Handler main;
     private final Events events;
@@ -16,6 +16,7 @@ final class LocalRpc {
     private int epoch;
     private boolean ready;
     private String pending;
+    private boolean pendingClear;
     private long id;
     LocalRpc(Context ctx, Handler main, Events events) {
         this.ctx=ctx; this.main=main; this.events=events;
@@ -70,8 +71,9 @@ final class LocalRpc {
             else if("ERROR".equals(evt)){
                 JSONObject data=obj.optJSONObject("data");
                 events.status("Discord rejected RPC: "+(data==null?"unknown error":data.optString("message","unknown error")));
+                if(pending!=null&&pending.equals(obj.optString("nonce"))){pending=null;events.result(pendingClear,false);}
             }else if("SET_ACTIVITY".equals(obj.optString("cmd")) && obj.optString("nonce").equals(pending)){
-                pending=null;events.status(obj.isNull("data")?"Presence cleared":"Presence acknowledged by Discord");
+                pending=null;events.status(pendingClear?"Presence clear acknowledged by Discord":"Presence acknowledged by Discord");events.result(pendingClear,true);
             }
         }catch(Exception e){events.status("Unrecognized Discord RPC response");}
     }
@@ -83,7 +85,7 @@ final class LocalRpc {
                 act=new JSONObject().put("type",0).put("name",name).put("details",details).put("state",state).put("timestamps",new JSONObject().put("start",start));
                 if(image!=null&&!image.isEmpty())act.put("assets",new JSONObject().put("large_image",image).put("large_text",name));
             }
-            pending=UUID.randomUUID().toString();
+            pending=UUID.randomUUID().toString();pendingClear=name==null;
             JSONObject frame=new JSONObject().put("cmd","SET_ACTIVITY").put("nonce",pending)
                 .put("args",new JSONObject().put("pid",android.os.Process.myPid()).put("activity",act==null?JSONObject.NULL:act));
             send(1,frame.toString());return true;

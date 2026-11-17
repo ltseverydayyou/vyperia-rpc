@@ -8,7 +8,7 @@ import android.os.*;
 import java.util.*;
 
 public final class Monitor extends Service {
-    static final String PREF="rpc", STOP="com.vyperia.rpc.STOP";
+    static final String PREF="rpc", STOP="com.vyperia.rpc.STOP", CLEAR="com.vyperia.rpc.CLEAR", RESTART="com.vyperia.rpc.RESTART";
     static volatile boolean running;
     private final Handler h=new Handler(Looper.getMainLooper());
     private LocalRpc rpc;
@@ -18,7 +18,9 @@ public final class Monitor extends Service {
     private String top="",current="",sent=null;
     private long scan,start,retry;
     private String configured="";
-    private boolean initial=true;
+    private boolean initial=true,clearing=false,resumeAfterClear=false;
+    private int clearEpoch;
+    private String finalStatus;
     static boolean allowed(Context c){
         AppOpsManager a=(AppOpsManager)c.getSystemService(APP_OPS_SERVICE);
         return a.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,android.os.Process.myUid(),c.getPackageName())==AppOpsManager.MODE_ALLOWED;
@@ -26,31 +28,61 @@ public final class Monitor extends Service {
     static long appId(String s){try{long n=Long.parseUnsignedLong(s.trim());return n>0?n:0;}catch(Exception e){return 0;}}
     @Override public void onCreate(){
         super.onCreate();prefs=getSharedPreferences(PREF,MODE_PRIVATE);usage=getSystemService(UsageStatsManager.class);
-        icons=new IconResolver(getSharedPreferences("icon_cache",MODE_PRIVATE));
+        icons=new IconResolver(this,getSharedPreferences("icon_cache",MODE_PRIVATE));
         rpc=new LocalRpc(this,h,new LocalRpc.Events(){
             public void status(String s){prefs.edit().putString("rpcStatus",s).apply();}
-            public void ready(){sent=null;publish();}
+            public void ready(){sent=null;if(clearing)sendClear();else publish();}
+            public void result(boolean clear,boolean ok){if(clearing&&clear){int gen=clearEpoch;h.postDelayed(()->{if(clearing&&gen==clearEpoch)finishClear(ok);},ok?750:0);}}
         });
         NotificationManager nm=getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("monitor","Rich Presence monitoring",NotificationManager.IMPORTANCE_LOW));
     }
     @Override public int onStartCommand(Intent i,int flags,int id){
-        if(i!=null&&STOP.equals(i.getAction())){prefs.edit().putBoolean("enabled",false).apply();stopSelf();return START_NOT_STICKY;}
+        String action=i==null?null:i.getAction();
+        if(STOP.equals(action)||CLEAR.equals(action)||RESTART.equals(action)){
+            if(!running){running=true;startForeground(7,notification("Clearing Discord activity"));}
+            beginClear(RESTART.equals(action));return START_NOT_STICKY;
+        }
+        if(clearing)return START_NOT_STICKY;
         if(i==null&&(!prefs.getBoolean("enabled",false)||!prefs.getBoolean("restart",false))){stopSelf();return START_NOT_STICKY;}
-        if(!running){running=true;prefs.edit().putBoolean("enabled",true).apply();startForeground(7,notification("Waiting for game"));h.post(tick);}
+        if(!running){running=true;finalStatus=null;prefs.edit().putBoolean("enabled",true).apply();startForeground(7,notification("Waiting for game"));h.post(tick);}
         return prefs.getBoolean("restart",false)?START_STICKY:START_NOT_STICKY;
+    }
+    private void beginClear(boolean resume){
+        clearing=true;resumeAfterClear=resume;finalStatus=null;int gen=++clearEpoch;
+        h.removeCallbacks(tick);
+        prefs.edit().putBoolean("enabled",false).putString("rpcStatus","Clearing Discord activity...").apply();
+        getSystemService(NotificationManager.class).notify(7,notification("Clearing Discord activity"));
+        long id=appId(configured.isEmpty()?prefs.getString("appId",""):configured);
+        if(id==0){finishClear(false);return;}
+        if(rpc.active())sendClear();else{rpc.close();rpc.connect(id);}
+        h.postDelayed(()->{if(clearing&&gen==clearEpoch)finishClear(false);},15000);
+    }
+    private void sendClear(){
+        if(!rpc.set(null,null,null,0,null))finishClear(false);
+    }
+    private void finishClear(boolean ok){
+        if(!clearing)return;
+        clearing=false;++clearEpoch;
+        rpc.close();sent=null;retry=0;
+        finalStatus=ok?"Discord acknowledged activity clear":"Clear not confirmed. Check Discord activity settings or restart Discord.";
+        prefs.edit().putString("rpcStatus",finalStatus).putString("detected","").putString("detectedPkg","").putString("liveDetails","").putString("liveState","").putString("iconStatus","").apply();
+        if(resumeAfterClear){
+            resumeAfterClear=false;finalStatus=null;current="";top="";initial=true;configured="";
+            prefs.edit().putBoolean("enabled",true).apply();h.post(tick);
+        }else stopSelf();
     }
     private Notification notification(String s){
         PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,Monitor.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this,"monitor").setSmallIcon(R.drawable.ic_rpc).setContentTitle("Vyperia RPC").setContentText(s).setContentIntent(open).addAction(new Notification.Action.Builder(null,"Stop",stop).build()).setOngoing(true).build();
     }
-    private final Runnable tick=new Runnable(){public void run(){try{update();}catch(Exception e){prefs.edit().putString("rpcStatus","Monitor: "+e.getMessage()).apply();}if(running)h.postDelayed(this,2000);}};
+    private final Runnable tick=new Runnable(){public void run(){try{update();}catch(Exception e){prefs.edit().putString("rpcStatus","Monitor: "+e.getMessage()).apply();}if(running&&!clearing)h.postDelayed(this,2000);}};
     private void update(){
-        if(!allowed(this)){prefs.edit().putBoolean("enabled",false).putString("rpcStatus","Usage access required").apply();stopSelf();return;}
+        if(!allowed(this)){prefs.edit().putBoolean("enabled",false).putString("rpcStatus","Usage access required").apply();beginClear(false);return;}
         long now=System.currentTimeMillis();
         String config=prefs.getString("appId","");
-        if(!config.equals(configured)){configured=config;rpc.close();sent=null;retry=0;}
+        if(!config.equals(configured)){if(!configured.isEmpty()&&rpc.active()){beginClear(true);return;}configured=config;rpc.close();sent=null;retry=0;}
         long appId=appId(config);
         if(appId!=0&&!rpc.connecting()&&now>=retry){retry=now+15000;rpc.connect(appId);}
         if(appId==0)prefs.edit().putString("rpcStatus","Enter your Discord application ID").apply();
@@ -89,6 +121,7 @@ public final class Monitor extends Service {
         return s.length()<2?"On Android":s;
     }
     private void publish(){
+        if(clearing)return;
         String name=label(current);
         boolean custom=prefs.getBoolean("customDetails",false);
         String details=limit(custom?prefs.getString("details","Mobile gaming"):"Playing "+name);
@@ -96,21 +129,21 @@ public final class Monitor extends Service {
         String mode=prefs.getString("iconMode","default");
         String image="";
         if(!current.isEmpty()){
-            if("auto".equals(mode))image=icons.get(current,()->h.post(()->{if(running)publish();}));
+            if("auto".equals(mode)&&prefs.getBoolean("iconUploadConsent",false))image=icons.get(current,()->h.post(()->{if(running&&!clearing)publish();}));
             else if("custom".equals(mode))image=prefs.getString("image","").trim();
         }
         if(image.length()>300)image="";
         String key=current.isEmpty()?"":current+"|"+details+"|"+state+"|"+image+"|"+start;
         prefs.edit().putString("liveDetails",current.isEmpty()?"":details).putString("liveState",current.isEmpty()?"":state)
-            .putString("iconStatus",current.isEmpty()?"":("auto".equals(mode)?(image.isEmpty()?"Store icon unavailable or loading":"Store icon resolved"):("custom".equals(mode)?"Custom image":"Discord application icon"))).apply();
+            .putString("iconStatus",current.isEmpty()?"":("auto".equals(mode)?(image.isEmpty()?"Installed icon pending, unavailable or upload not enabled":"Installed icon URL ready"):("custom".equals(mode)?"Custom image":"Discord application icon"))).apply();
         if(!rpc.active()||key.equals(sent))return;
         if(rpc.set(current.isEmpty()?null:name,details,state,start,image))sent=key;
     }
     @Override public void onDestroy(){
         running=false;h.removeCallbacksAndMessages(null);
-        if(rpc!=null){if(rpc.active())rpc.set(null,null,null,0,null);rpc.close();}
+        if(rpc!=null){if(finalStatus==null&&rpc.active())rpc.set(null,null,null,0,null);rpc.close();}
         if(icons!=null)icons.close();
-        prefs.edit().putString("detected","").putString("detectedPkg","").putString("liveDetails","").putString("liveState","").putString("iconStatus","").putString("rpcStatus","Stopped").apply();
+        prefs.edit().putString("detected","").putString("detectedPkg","").putString("liveDetails","").putString("liveState","").putString("iconStatus","").putString("rpcStatus",finalStatus==null?"Stopped (clear not confirmed)":finalStatus).apply();
         stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();
     }
     @Override public IBinder onBind(Intent i){return null;}
