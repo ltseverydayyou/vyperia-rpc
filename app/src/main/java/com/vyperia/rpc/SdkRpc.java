@@ -15,7 +15,7 @@ final class SdkRpc implements RpcTransport {
         if(!SocialNative.available(ctx)||id!=SocialNative.appId(ctx)||SocialNative.authState()!=2){
             events.status("Standalone mode: link Discord first");return;
         }
-        wanted=true;wasReady=false;clearing=false;lastOnline=-2;lastStatus=-1;
+        wanted=true;wasReady=false;lastOnline=-2;lastStatus=-1;
         SocialNative.connect(id);SocialNative.startPump();
     }
     public void poll(){
@@ -33,10 +33,11 @@ final class SdkRpc implements RpcTransport {
     }
     public boolean set(String name,String details,String state,long start,String image){
         if(!active())return false;
-        clearing=name==null;boolean ok=SocialNative.publish(name,details,state,start,image);
+        boolean ok=SocialNative.publish(name,details,state,start,image);
         if(ok&&name==null)events.status("Standalone clear submitted; server acknowledgement unavailable");
         return ok;
     }
+    public void prepareStop(){clearing=true;}
     public void close(){
         if(wanted&&SocialNative.available(ctx)){SocialNative.disconnect();SocialNative.startPump();}
         wanted=false;wasReady=false;lastStatus=-1;

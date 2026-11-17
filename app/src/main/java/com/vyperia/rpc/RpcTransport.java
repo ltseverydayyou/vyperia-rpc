@@ -7,4 +7,5 @@ interface RpcTransport {
     boolean set(String name,String details,String state,long start,String image);
     void close();
     default void poll(){}
+    default void prepareStop(){}
 }

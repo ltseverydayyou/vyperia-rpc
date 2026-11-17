@@ -13,7 +13,7 @@ final class SocialNative {
         if(appId(ctx)==0)return false;
         if(!attempted){
             attempted=true;
-            try{System.loadLibrary("vyperia_social");loaded=true;}catch(UnsatisfiedLinkError e){loaded=false;}
+            try{System.loadLibrary("discord_partner_sdk");System.loadLibrary("vyperia_social");loaded=true;}catch(LinkageError e){loaded=false;android.util.Log.e("VyperiaRPC","Social SDK load failed",e);}
         }
         return loaded;
     }
@@ -27,7 +27,7 @@ final class SocialNative {
             Class<?> c=Class.forName("com.discord.socialsdk.DiscordSocialSdkInit");
             c.getMethod("setEngineActivity",Activity.class).invoke(null,activity);
             return true;
-        }catch(Exception e){return false;}
+        }catch(Exception|LinkageError e){android.util.Log.e("VyperiaRPC","Social SDK initialization failed",e);return false;}
     }
     static void startPump(){
         if(pumping)return;pumping=true;h.post(loop);

@@ -90,7 +90,8 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_vyperia_rpc_SocialNative_publish(
     if(!name){client->ClearRichPresence();message="Standalone clear submitted (no acknowledgement API)";return JNI_TRUE;}
     discordpp::Activity activity;
     activity.SetType(discordpp::ActivityTypes::Playing);
-    activity.SetName(str(e,name));activity.SetDetails(str(e,details));activity.SetState(str(e,state));
+    activity.SetDetails(str(e,details));activity.SetState(str(e,state));
+    activity.SetStatusDisplayType(discordpp::StatusDisplayTypes::Details);
     discordpp::ActivityTimestamps times;times.SetStart(static_cast<uint64_t>(start)*1000);activity.SetTimestamps(times);
     auto url=str(e,image);
     if(!url.empty()){discordpp::ActivityAssets assets;assets.SetLargeImage(url);assets.SetLargeText(str(e,name));activity.SetAssets(assets);}

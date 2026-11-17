@@ -62,6 +62,7 @@ public class MainActivity extends Activity{
         button(setup,"Save configuration",()->{if(Monitor.appId(id.getText().toString())==0){id.setError("Invalid application ID");return;}save();Toast.makeText(this,"Saved",Toast.LENGTH_SHORT).show();});
         button(setup,"Discord Developer Portal",()->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://discord.com/developers/applications"))));
         if(SocialNative.available(this)){
+            SocialNative.init(this);
             LinearLayout social=card();social.addView(text("STANDALONE RPC (PREVIEW)",12,accent));gap(social,6);
             Switch standalone=new Switch(this);standalone.setText("Use authenticated standalone RPC");standalone.setTextColor(Color.WHITE);standalone.setChecked(standalone());social.addView(standalone);
             standalone.setOnCheckedChangeListener((v,on)->{p.edit().putString("connectionMode",on?"standalone":"local").apply();});
@@ -85,7 +86,7 @@ public class MainActivity extends Activity{
                 public void onItemSelected(android.widget.AdapterView<?> parent,View view,int index,long itemId){p.edit().putInt("socialStatus",index-1).apply();}
                 public void onNothingSelected(android.widget.AdapterView<?> parent){}
             });
-            social.addView(text("Uses the official Discord authorization screen. Linking is held in memory and must be repeated after the process is killed. Disconnecting ends this app's session; it does not change other Discord clients.",13,muted));
+            social.addView(text("Discord uses this application���s registered name. The detected game is shown in the details. Uses the official Discord authorization screen. Linking is held in memory and must be repeated after the process is killed. Disconnecting ends this app's session; it does not change other Discord clients.",13,muted));
         }
         LinearLayout presence=card();presence.addView(text("ACTIVITY CUSTOMIZATION",12,accent));gap(presence,6);
         Switch custom=new Switch(this);custom.setText("Use custom activity details");custom.setTextColor(Color.WHITE);custom.setChecked(p.getBoolean("customDetails",false));presence.addView(custom);

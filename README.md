@@ -40,7 +40,7 @@ Paused activities remain tracked until Android reports ACTIVITY_STOPPED. The cur
 
 ## Standalone Social SDK preview (development branch only)
 
-This branch prepares an optional authenticated Discord connection alongside the existing local RPC. It is not a released or verified standalone APK.
+This branch includes an optional authenticated Discord connection alongside the existing local RPC. The Android ARM64 preview has been compiled and signed against official Discord Social SDK 1.10.19337. Live OAuth linking and presence publication have not yet been validated.
 
 Prerequisites: obtain approval for the intended application/use from Discord, enable Social SDK for the registered application, enable Public Client for this test build, configure the mobile OAuth redirect as specified in the official guide, and download the official Android SDK AAR. Do not commit or redistribute the AAR separately.
 
@@ -48,7 +48,11 @@ With Android Studio/Gradle, Android SDK 36, NDK and CMake installed:
 
     gradle :app:assembleDebug -PdiscordSdkAar=/absolute/path/discord_partner_sdk.aar -PdiscordApplicationId=YOUR_APPLICATION_ID
 
-The standalone edition uses the registered application's fixed ID for mobile deep-link authorization. The normal Termux build script continues to build local-only APKs. OAuth linking uses SDK-managed PKCE, and the SDK bearer and refresh tokens are held only in the process memory. No credentials are extracted from Discord or placed in source. Reauthorization is needed after process death. Explicit status selection is optional and defaults to not changing the status. Native compilation, authentication, status, reconnect and foreground-service behavior require validation with the official SDK before shipping; standalone clear has no server-acknowledgement callback.
+On an ARM64 Android phone with Termux, after obtaining the official SDK and cached Android build tools, extract the release AAR to `~/.cache/vyperia-rpc/social-sdk/discord_partner_sdk.aar` and run:
+
+    DISCORD_APPLICATION_ID=YOUR_APPLICATION_ID bash tools/build-social-termux.sh /storage/emulated/0/Download/Vyperia-RPC-Social-preview.apk
+
+The Termux preview packages the SDK, AndroidX OAuth browser dependencies and the native bridge. It is an ARM64 test build; use the standard Android NDK/Gradle build for distribution. The standalone edition uses the registered application's fixed ID for mobile deep-link authorization. The normal Termux build script continues to build local-only APKs. OAuth linking uses SDK-managed PKCE, and the SDK bearer and refresh tokens are held only in the process memory. No credentials are extracted from Discord or placed in source. Reauthorization is needed after process death. Explicit status selection is optional and defaults to not changing the status. The official SDK overwrites the activity name with the registered application name; the detected game is supplied as the details and selected as the status display field. Authentication, status, reconnect and foreground-service behavior still require live validation before shipping; standalone clear has no server-acknowledgement callback. Do not publish standalone mode until the intended system-wide presence use is confirmed with Discord.
 
 Official setup:
 - https://discord.com/developers/applications

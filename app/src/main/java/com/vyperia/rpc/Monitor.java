@@ -62,7 +62,8 @@ public final class Monitor extends Service {
         getSystemService(NotificationManager.class).notify(7,notification("Clearing Discord activity"));
         long id=appId(configured.isEmpty()?configId():configured);
         if(id==0){finishClear(false);return;}
-        if(rpc.active())sendClear();else{rpc.close();rpc.connect(id);}
+        rpc.prepareStop();
+        if(rpc.active())sendClear();else{rpc.close();rpc.prepareStop();rpc.connect(id);}
         h.postDelayed(()->{if(clearing&&gen==clearEpoch)finishClear(false);},15000);
         h.post(clearPoll);
     }
