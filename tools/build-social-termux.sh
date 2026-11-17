@@ -59,7 +59,7 @@ aapt2 compile --dir "$src/res" -o "$tmp/appres.zip"
 extra=$(IFS=:; echo "${packages[*]}")
 args=()
 [[ -z "$extra" ]] || args+=(--extra-packages "$extra")
-aapt2 link -I "$cache/android.jar" --manifest "$tmp/manifest.xml" --min-sdk-version 29 --target-sdk-version 36 --version-code 5 --version-name 1.0.0 --auto-add-overlay "${args[@]}" --java "$tmp/gen" -o "$tmp/base.apk" "${res[@]}" -R "$tmp/appres.zip"
+aapt2 link -I "$cache/android.jar" --manifest "$tmp/manifest.xml" -A "$src/assets" --min-sdk-version 29 --target-sdk-version 36 --version-code 6 --version-name 1.0.1 --auto-add-overlay "${args[@]}" --java "$tmp/gen" -o "$tmp/base.apk" "${res[@]}" -R "$tmp/appres.zip"
 mapfile -d '' -t files < <(find "$src/java" "$tmp/gen" -name '*.java' -print0)
 mapfile -d '' -t jars < <(find "$tmp/sdk/libs" "$sdk/deps" -name '*.jar' -print0)
 cp="$cache/android.jar"
@@ -73,7 +73,7 @@ with zipfile.ZipFile(sys.argv[1],"a",compression=zipfile.ZIP_DEFLATED) as z:
     for f in pathlib.Path(sys.argv[2]).glob("*.dex"):z.write(f,f.name)
     for f in pathlib.Path(sys.argv[3]).glob("*.so"):z.write(f,"lib/arm64-v8a/"+f.name)
 PY
-out="${1:-$repo/app/build/outputs/apk/release/Vyperia-RPC-Social-preview.apk}"
+out="${1:-$repo/app/build/outputs/apk/release/Vyperia-RPC-v1.0.1.apk}"
 mkdir -p "$(dirname "$out")"
 apksigner sign --ks "$keys/key.p12" --ks-pass "file:$keys/pass" --ks-key-alias vyperia --out "$tmp/signed.apk" "$tmp/base.apk"
 apksigner verify "$tmp/signed.apk"

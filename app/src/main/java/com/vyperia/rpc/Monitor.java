@@ -51,6 +51,7 @@ public final class Monitor extends Service {
             beginClear(RESTART.equals(action));return START_NOT_STICKY;
         }
         if(clearing)return START_NOT_STICKY;
+        if(!prefs.getBoolean("rpcConsentV1",false)){prefs.edit().putBoolean("enabled",false).putString("rpcStatus","Open Vyperia RPC and review consent").apply();stopSelf();return START_NOT_STICKY;}
         if(i==null&&(!prefs.getBoolean("enabled",false)||!prefs.getBoolean("restart",false))){stopSelf();return START_NOT_STICKY;}
         if(!running){running=true;finalStatus=null;prefs.edit().putBoolean("enabled",true).apply();startForeground(7,notification("Waiting for game"));h.post(tick);}
         return prefs.getBoolean("restart",false)?START_STICKY:START_NOT_STICKY;
@@ -90,6 +91,7 @@ public final class Monitor extends Service {
     }
     private final Runnable tick=new Runnable(){public void run(){try{update();}catch(Exception e){prefs.edit().putString("rpcStatus","Monitor: "+e.getMessage()).apply();}if(running&&!clearing)h.postDelayed(this,2000);}};
     private void update(){
+        if(!prefs.getBoolean("rpcConsentV1",false)){beginClear(false);return;}
         if(!allowed(this)){prefs.edit().putBoolean("enabled",false).putString("rpcStatus","Usage access required").apply();beginClear(false);return;}
         long now=System.currentTimeMillis();
         String wantedMode=mode();

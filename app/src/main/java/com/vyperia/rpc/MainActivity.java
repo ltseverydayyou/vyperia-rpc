@@ -38,7 +38,7 @@ public class MainActivity extends Activity{
         body=new LinearLayout(this);body.setOrientation(1);body.setPadding(dp(18),dp(20),dp(18),dp(24));scroll.addView(body);setContentView(scroll);
         TextView brand=text("VYPERIA  /  RPC",13,accent);brand.setTypeface(null,Typeface.BOLD);body.addView(brand);gap(body,7);
         TextView title=text("Your game. Your presence.",26,Color.WHITE);title.setTypeface(null,Typeface.BOLD);body.addView(title);
-        body.addView(text("Local Discord Rich Presence - Android",14,muted));gap(body,20);
+        body.addView(text("Discord Rich Presence - Android",14,muted));gap(body,20);
         LinearLayout live=card();live.addView(text("LIVE ACTIVITY",12,accent));gap(live,8);
         LinearLayout preview=new LinearLayout(this);preview.setGravity(Gravity.CENTER_VERTICAL);live.addView(preview);
         appIcon=new ImageView(this);appIcon.setImageResource(R.drawable.ic_rpc);preview.addView(appIcon,new LinearLayout.LayoutParams(dp(62),dp(62)));
@@ -47,6 +47,7 @@ public class MainActivity extends Activity{
         liveDetails=text("",14,muted);live.addView(liveDetails);iconStatus=text("",12,muted);live.addView(iconStatus);gap(live,12);
         status=text("Stopped",14,muted);live.addView(status);gap(live,8);toggle=button(live,"Start monitoring",()->{
             if(Monitor.running){rpcAction(Monitor.STOP);return;}
+            if(!consented()){requestConsent();return;}
             if(!Monitor.allowed(this)){startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));return;}
             if(standalone()){if(!SocialNative.available(this)||SocialNative.authState()!=2){Toast.makeText(this,"Link Discord first",Toast.LENGTH_LONG).show();return;}}else if(Monitor.appId(id.getText().toString())==0){id.setError("Enter your registered application ID");return;}
             save();startForegroundService(new Intent(this,Monitor.class));
@@ -69,14 +70,19 @@ public class MainActivity extends Activity{
             socialStatus=text("Not linked",14,muted);social.addView(socialStatus);
             button(social,"Link Discord account",()->{
                 if(Monitor.running){Toast.makeText(this,"Stop monitoring before linking",Toast.LENGTH_LONG).show();return;}
+                if(!consented()){requestConsent();return;}
                 if(!SocialNative.init(this)){Toast.makeText(this,"Social SDK initialization failed",Toast.LENGTH_LONG).show();return;}
-                SocialNative.authorize(SocialNative.appId(this));SocialNative.startPump();
+                new AlertDialog.Builder(this).setTitle("Authorize Vyperia RPC")
+                    .setMessage("Link your own Discord account to let this app publish your selected activity and optionally change your online status. Authorization stays on this device. You can stop monitoring or revoke access at any time.")
+                    .setPositiveButton("Continue to Discord",(d,w)->{SocialNative.authorize(SocialNative.appId(this));SocialNative.startPump();})
+                    .setNegativeButton("Cancel",null).show();
             });
             button(social,"Forget linked session",()->{
                 if(Monitor.running){Toast.makeText(this,"Stop monitoring before forgetting the session",Toast.LENGTH_LONG).show();return;}
                 SocialNative.forget();
             });
             social.addView(text("Online status while connected",14,Color.WHITE));
+            social.addView(text("Choosing a status explicitly allows Vyperia to set your Discord online status while this connection is active. Leave the first option selected to avoid changing it.",13,muted));
             Spinner online=new Spinner(this);
             String[] statuses={"Do not change status","Online","Idle","Do not disturb","Invisible"};
             ArrayAdapter<String> statusAdapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,statuses);
@@ -86,7 +92,7 @@ public class MainActivity extends Activity{
                 public void onItemSelected(android.widget.AdapterView<?> parent,View view,int index,long itemId){p.edit().putInt("socialStatus",index-1).apply();}
                 public void onNothingSelected(android.widget.AdapterView<?> parent){}
             });
-            social.addView(text("Discord uses this application���s registered name. The detected game is shown in the details. Uses the official Discord authorization screen. Linking is held in memory and must be repeated after the process is killed. Disconnecting ends this app's session; it does not change other Discord clients.",13,muted));
+            social.addView(text("Discord uses this application's registered name. The detected game is shown in the details. Uses the official Discord authorization screen. Linking is held in memory and must be repeated after the process is killed. Disconnecting ends this app's session. Status changes may remain in Discord until you change them again.",13,muted));
         }
         LinearLayout presence=card();presence.addView(text("ACTIVITY CUSTOMIZATION",12,accent));gap(presence,6);
         Switch custom=new Switch(this);custom.setText("Use custom activity details");custom.setTextColor(Color.WHITE);custom.setChecked(p.getBoolean("customDetails",false));presence.addView(custom);
@@ -154,13 +160,34 @@ public class MainActivity extends Activity{
             public void onNothingSelected(android.widget.AdapterView<?> parent){}
         });
         settings.addView(text("Floating windows and split screen no longer interrupt visible games. The grace period keeps your activity during short background switches; locking the phone clears it immediately.",13,muted));
-        body.addView(text("Vyperia RPC 1.0.0 - Experimental local transport",12,muted));h.post(refresh);
+        LinearLayout legal=card();legal.addView(text("PRIVACY & LICENSES",12,accent));gap(legal,5);
+        button(legal,"Privacy policy",()->openInfo("https://gitlab.com/ltseverydayyou/vyperia-rpc/-/blob/main/PRIVACY.md"));
+        button(legal,"Discord terms",()->openInfo("https://discord.com/terms"));
+        button(legal,"Third-party license notices",()->showAsset("Discord-SDK-Notices.txt","Third-party license notices"));
+        body.addView(text("Vyperia RPC 1.0.1 - Standalone RPC preview",12,muted));h.post(refresh);
+    }
+    private boolean consented(){return p.getBoolean("rpcConsentV1",false);}
+    private void openInfo(String url){startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}
+    private void requestConsent(){
+        new AlertDialog.Builder(this).setTitle("Before using Discord RPC")
+            .setMessage("I confirm that I meet Discord's minimum age in my country (at least 13), agree to Discord's terms, and understand that this app reads Android activity locally and shares the selected activity with Discord. I can stop monitoring or revoke access at any time.")
+            .setPositiveButton("I agree",(d,w)->{p.edit().putBoolean("rpcConsentV1",true).apply();Toast.makeText(this,"Consent saved. Continue with setup.",Toast.LENGTH_SHORT).show();})
+            .setNeutralButton("Privacy policy",(d,w)->openInfo("https://gitlab.com/ltseverydayyou/vyperia-rpc/-/blob/main/PRIVACY.md"))
+            .setNegativeButton("Cancel",null).show();
+    }
+    private void showAsset(String file,String title){
+        try(java.io.InputStream in=getAssets().open(file);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+            byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
+            ScrollView scroll=new ScrollView(this);TextView content=text(out.toString("UTF-8"),13,Color.WHITE);content.setPadding(dp(16),dp(12),dp(16),dp(12));scroll.addView(content);
+            new AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Close",null).show();
+        }catch(Exception e){Toast.makeText(this,"Notices unavailable",Toast.LENGTH_SHORT).show();}
     }
     private void save(){p.edit().putString("appId",id.getText().toString().trim()).apply();savePresence();}
     private void savePresence(){p.edit().putString("details",details.getText().toString().trim()).putString("state",state.getText().toString().trim()).putString("image",image.getText().toString().trim()).apply();}
     private void openBatterySettings(){startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));}
     private boolean standalone(){return SocialNative.available(this)&&"standalone".equals(p.getString("connectionMode","local"));}
     private void rpcAction(String action){
+        if(Monitor.RESTART.equals(action)&&!consented()){requestConsent();return;}
         if(standalone()&&SocialNative.authState()!=2){Toast.makeText(this,"Link Discord first",Toast.LENGTH_LONG).show();return;}
         if(!standalone()&&Monitor.appId(p.getString("appId",""))==0){Toast.makeText(this,"Save your Discord application ID first",Toast.LENGTH_LONG).show();return;}
         startForegroundService(new Intent(this,Monitor.class).setAction(action));
