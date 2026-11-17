@@ -75,12 +75,12 @@ final class LocalRpc {
             }
         }catch(Exception e){events.status("Unrecognized Discord RPC response");}
     }
-    boolean set(String name,String details,long start,String image){
+    boolean set(String name,String details,String state,long start,String image){
         if(!active())return false;
         try{
             JSONObject act=null;
             if(name!=null){
-                act=new JSONObject().put("type",0).put("name",name).put("details",details).put("state","Playing on Android").put("timestamps",new JSONObject().put("start",start));
+                act=new JSONObject().put("type",0).put("name",name).put("details",details).put("state",state).put("timestamps",new JSONObject().put("start",start));
                 if(image!=null&&!image.isEmpty())act.put("assets",new JSONObject().put("large_image",image).put("large_text",name));
             }
             pending=UUID.randomUUID().toString();

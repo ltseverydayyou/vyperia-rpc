@@ -12,9 +12,10 @@ public final class Monitor extends Service {
     static volatile boolean running;
     private final Handler h=new Handler(Looper.getMainLooper());
     private LocalRpc rpc;
+    private IconResolver icons;
     private SharedPreferences prefs;
     private UsageStatsManager usage;
-    private String top="",current="",sent="";
+    private String top="",current="",sent=null;
     private long scan,start,retry;
     private String configured="";
     private boolean initial=true;
@@ -25,17 +26,19 @@ public final class Monitor extends Service {
     static long appId(String s){try{long n=Long.parseUnsignedLong(s.trim());return n>0?n:0;}catch(Exception e){return 0;}}
     @Override public void onCreate(){
         super.onCreate();prefs=getSharedPreferences(PREF,MODE_PRIVATE);usage=getSystemService(UsageStatsManager.class);
+        icons=new IconResolver(getSharedPreferences("icon_cache",MODE_PRIVATE));
         rpc=new LocalRpc(this,h,new LocalRpc.Events(){
             public void status(String s){prefs.edit().putString("rpcStatus",s).apply();}
-            public void ready(){sent="";publish();}
+            public void ready(){sent=null;publish();}
         });
         NotificationManager nm=getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("monitor","Rich Presence monitoring",NotificationManager.IMPORTANCE_LOW));
     }
     @Override public int onStartCommand(Intent i,int flags,int id){
-        if(i!=null&&STOP.equals(i.getAction())){stopSelf();return START_NOT_STICKY;}
-        if(!running){running=true;startForeground(7,notification("Waiting for game"));h.post(tick);}
-        return START_NOT_STICKY;
+        if(i!=null&&STOP.equals(i.getAction())){prefs.edit().putBoolean("enabled",false).apply();stopSelf();return START_NOT_STICKY;}
+        if(i==null&&(!prefs.getBoolean("enabled",false)||!prefs.getBoolean("restart",false))){stopSelf();return START_NOT_STICKY;}
+        if(!running){running=true;prefs.edit().putBoolean("enabled",true).apply();startForeground(7,notification("Waiting for game"));h.post(tick);}
+        return prefs.getBoolean("restart",false)?START_STICKY:START_NOT_STICKY;
     }
     private Notification notification(String s){
         PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
@@ -44,10 +47,10 @@ public final class Monitor extends Service {
     }
     private final Runnable tick=new Runnable(){public void run(){try{update();}catch(Exception e){prefs.edit().putString("rpcStatus","Monitor: "+e.getMessage()).apply();}if(running)h.postDelayed(this,2000);}};
     private void update(){
-        if(!allowed(this)){prefs.edit().putString("rpcStatus","Usage access required").apply();stopSelf();return;}
+        if(!allowed(this)){prefs.edit().putBoolean("enabled",false).putString("rpcStatus","Usage access required").apply();stopSelf();return;}
         long now=System.currentTimeMillis();
         String config=prefs.getString("appId","");
-        if(!config.equals(configured)){configured=config;rpc.close();sent="";retry=0;}
+        if(!config.equals(configured)){configured=config;rpc.close();sent=null;retry=0;}
         long appId=appId(config);
         if(appId!=0&&!rpc.connecting()&&now>=retry){retry=now+15000;rpc.connect(appId);}
         if(appId==0)prefs.edit().putString("rpcStatus","Enter your Discord application ID").apply();
@@ -68,7 +71,7 @@ public final class Monitor extends Service {
         if(!next.equals(current)){
             current=next;start=now/1000;
             String title=label(next);
-            prefs.edit().putString("detected",title).putLong("start",start).apply();
+            prefs.edit().putString("detected",title).putString("detectedPkg",next).putLong("start",start).apply();
             getSystemService(NotificationManager.class).notify(7,notification(next.isEmpty()?"Waiting for game":title));
         }
         publish();
@@ -81,14 +84,33 @@ public final class Monitor extends Service {
         try{ApplicationInfo ai=getPackageManager().getApplicationInfo(pkg,0);return ai.category==ApplicationInfo.CATEGORY_GAME||(ai.flags&ApplicationInfo.FLAG_IS_GAME)!=0||pkg.equals("com.roblox.client");}catch(Exception e){return false;}
     }
     private String label(String pkg){if(pkg.isEmpty())return "";try{return getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg,0)).toString();}catch(Exception e){return pkg;}}
+    private String limit(String s){
+        s=s.trim();if(s.length()>128)s=s.substring(0,128);
+        return s.length()<2?"On Android":s;
+    }
     private void publish(){
-        if(!rpc.active()||current.equals(sent))return;
-        if(rpc.set(current.isEmpty()?null:label(current),prefs.getString("details","Mobile gaming"),start,prefs.getString("image","")))sent=current;
+        String name=label(current);
+        boolean custom=prefs.getBoolean("customDetails",false);
+        String details=limit(custom?prefs.getString("details","Mobile gaming"):"Playing "+name);
+        String state=limit(custom?prefs.getString("state","Playing on Android"):"On Android");
+        String mode=prefs.getString("iconMode","default");
+        String image="";
+        if(!current.isEmpty()){
+            if("auto".equals(mode))image=icons.get(current,()->h.post(()->{if(running)publish();}));
+            else if("custom".equals(mode))image=prefs.getString("image","").trim();
+        }
+        if(image.length()>300)image="";
+        String key=current.isEmpty()?"":current+"|"+details+"|"+state+"|"+image+"|"+start;
+        prefs.edit().putString("liveDetails",current.isEmpty()?"":details).putString("liveState",current.isEmpty()?"":state)
+            .putString("iconStatus",current.isEmpty()?"":("auto".equals(mode)?(image.isEmpty()?"Store icon unavailable or loading":"Store icon resolved"):("custom".equals(mode)?"Custom image":"Discord application icon"))).apply();
+        if(!rpc.active()||key.equals(sent))return;
+        if(rpc.set(current.isEmpty()?null:name,details,state,start,image))sent=key;
     }
     @Override public void onDestroy(){
         running=false;h.removeCallbacksAndMessages(null);
-        if(rpc!=null){if(rpc.active())rpc.set(null,null,0,null);rpc.close();}
-        prefs.edit().putString("detected","").putString("rpcStatus","Stopped").apply();
+        if(rpc!=null){if(rpc.active())rpc.set(null,null,null,0,null);rpc.close();}
+        if(icons!=null)icons.close();
+        prefs.edit().putString("detected","").putString("detectedPkg","").putString("liveDetails","").putString("liveState","").putString("iconStatus","").putString("rpcStatus","Stopped").apply();
         stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();
     }
     @Override public IBinder onBind(Intent i){return null;}
