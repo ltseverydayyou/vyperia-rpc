@@ -16,7 +16,7 @@ fi
 src="$repo/app/src/main"
 mkdir -p "$tmp/gen" "$tmp/classes" "$tmp/dex"
 aapt2 compile --dir "$src/res" -o "$tmp/res.zip"
-aapt2 link -I "$cache/android.jar" --manifest "$src/AndroidManifest.xml" -A "$src/assets" --min-sdk-version 29 --target-sdk-version 36 --version-code 6 --version-name 1.0.1 --java "$tmp/gen" -o "$tmp/base.apk" "$tmp/res.zip"
+aapt2 link -I "$cache/android.jar" --manifest "$src/AndroidManifest.xml" -A "$src/assets" --min-sdk-version 29 --target-sdk-version 36 --version-code 7 --version-name 1.0.1 --java "$tmp/gen" -o "$tmp/base.apk" "$tmp/res.zip"
 mapfile -d '' -t files < <(find "$src/java" "$tmp/gen" -name '*.java' -print0)
 javac --release 17 -encoding UTF-8 -cp "$cache/android.jar" -d "$tmp/classes" "${files[@]}"
 jar cf "$tmp/classes.jar" -C "$tmp/classes" .

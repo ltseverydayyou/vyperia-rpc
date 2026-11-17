@@ -14,12 +14,12 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/sdk" "$tmp/gen" "$tmp/classes" "$tmp/dex" "$tmp/lib"
 unzip -oq "$aar" -d "$tmp/sdk"
-python "$repo/tools/social-deps.py" "$sdk/deps"
+python "$repo/tools/social-deps.py" "$sdk/deps-v2"
 src="$repo/app/src/main"
 clang++ -std=c++20 -O2 -shared -fPIC -fvisibility=hidden -I"$tmp/sdk/prefab/modules/discord_partner_sdk/include" "$src/cpp/social.cpp" -L"$tmp/sdk/jni/arm64-v8a" -ldiscord_partner_sdk -landroid -llog -Wl,-soname,libvyperia_social.so -o "$tmp/lib/libvyperia_social.so"
 cp "$tmp/sdk/jni/arm64-v8a/libdiscord_partner_sdk.so" "$tmp/lib/"
 cp "$PREFIX/lib/libc++_shared.so" "$tmp/lib/"
-python - "$src/AndroidManifest.xml" "$tmp/manifest.xml" "$app_id" "$sdk/deps" <<'PY'
+python - "$src/AndroidManifest.xml" "$tmp/manifest.xml" "$app_id" "$sdk/deps-v2" <<'PY'
 import sys,xml.etree.ElementTree as E,pathlib
 ns="http://schemas.android.com/apk/res/android"
 E.register_namespace("android",ns)
@@ -41,12 +41,17 @@ for p in pathlib.Path(sys.argv[4]).glob("*/AndroidManifest.xml"):
     lib=E.parse(p).getroot()
     libapp=lib.find("application")
     if libapp is not None:
-        for child in libapp:app.append(child)
+        for child in libapp:
+            # Profile installation is optional in this non-Gradle build; avoid adding its startup receiver/provider.
+            if child.tag in ("provider","receiver") and ("startup" in child.get(a("name"),"") or "profileinstaller" in child.get(a("name"),"")):continue
+            app.append(child)
+for node in root.iter():
+    for k,v in list(node.attrib.items()):node.set(k,v.replace("${applicationId}",root.get("package")))
 E.ElementTree(root).write(sys.argv[2],encoding="utf-8",xml_declaration=True)
 PY
 res=()
 packages=()
-for d in "$sdk/deps"/*/; do
+for d in "$sdk/deps-v2"/*/; do
   if [[ -d "$d/res" ]]; then
     name=$(basename "$d")
     aapt2 compile --dir "$d/res" -o "$tmp/$name.zip"
@@ -59,9 +64,9 @@ aapt2 compile --dir "$src/res" -o "$tmp/appres.zip"
 extra=$(IFS=:; echo "${packages[*]}")
 args=()
 [[ -z "$extra" ]] || args+=(--extra-packages "$extra")
-aapt2 link -I "$cache/android.jar" --manifest "$tmp/manifest.xml" -A "$src/assets" --min-sdk-version 29 --target-sdk-version 36 --version-code 6 --version-name 1.0.1 --auto-add-overlay "${args[@]}" --java "$tmp/gen" -o "$tmp/base.apk" "${res[@]}" -R "$tmp/appres.zip"
+aapt2 link -I "$cache/android.jar" --manifest "$tmp/manifest.xml" -A "$src/assets" --min-sdk-version 29 --target-sdk-version 36 --version-code 7 --version-name 1.0.1 --auto-add-overlay "${args[@]}" --java "$tmp/gen" -o "$tmp/base.apk" "${res[@]}" -R "$tmp/appres.zip"
 mapfile -d '' -t files < <(find "$src/java" "$tmp/gen" -name '*.java' -print0)
-mapfile -d '' -t jars < <(find "$tmp/sdk/libs" "$sdk/deps" -name '*.jar' -print0)
+mapfile -d '' -t jars < <(find "$tmp/sdk/libs" "$sdk/deps-v2" -name '*.jar' -print0)
 cp="$cache/android.jar"
 for j in "${jars[@]}"; do cp="$cp:$j"; done
 javac --release 17 -encoding UTF-8 -cp "$cp" -d "$tmp/classes" "${files[@]}"

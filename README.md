@@ -58,3 +58,7 @@ Official setup:
 - https://discord.com/developers/applications
 - https://docs.discord.com/developers/discord-social-sdk/development-guides/account-linking-on-mobile
 - https://discord.com/developers/docs/social-sdk/classdiscordpp_1_1Client.html
+
+### v1.0.1 build 7
+
+Fixes the OAuth activity startup crash caused by the old AndroidX Core dependency. The Termux dependency cache is versioned so obsolete classes cannot be accidentally bundled with the replacement.
