@@ -112,7 +112,21 @@ public class MainActivity extends Activity{
         button(settings,"Grant usage access",()->startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)));
         Switch auto=new Switch(this);auto.setText("Automatically detect games");auto.setTextColor(Color.WHITE);auto.setChecked(p.getBoolean("auto",true));settings.addView(auto);auto.setOnCheckedChangeListener((v,on)->p.edit().putBoolean("auto",on).apply());
         button(settings,"Choose additional apps",()->choose(false));button(settings,"Exclude apps",()->choose(true));
-        settings.addView(text("Only games and explicitly selected apps are shared. Presence clears when you leave a game or lock the phone.",13,muted));
+        gap(settings,8);
+        settings.addView(text("Background activity grace period",15,Color.WHITE));
+        Spinner grace=new Spinner(this);
+        String[] options={"Off - clear when no longer visible","30 seconds (default)","2 minutes","5 minutes"};
+        int[] seconds={0,30,120,300};
+        ArrayAdapter<String> graceAdapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,options);
+        graceAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);grace.setAdapter(graceAdapter);
+        int value=p.getInt("backgroundGrace",30),pos=1;
+        for(int n=0;n<seconds.length;n++)if(seconds[n]==value)pos=n;
+        grace.setSelection(pos);settings.addView(grace,new LinearLayout.LayoutParams(-1,dp(48)));
+        grace.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(android.widget.AdapterView<?> parent,View view,int index,long itemId){p.edit().putInt("backgroundGrace",seconds[index]).apply();}
+            public void onNothingSelected(android.widget.AdapterView<?> parent){}
+        });
+        settings.addView(text("Floating windows and split screen no longer interrupt visible games. The grace period keeps your activity during short background switches; locking the phone clears it immediately.",13,muted));
         body.addView(text("Vyperia RPC 1.0.0 - Experimental local transport",12,muted));h.post(refresh);
     }
     private void save(){p.edit().putString("appId",id.getText().toString().trim()).apply();savePresence();}

@@ -15,7 +15,8 @@ public final class Monitor extends Service {
     private IconResolver icons;
     private SharedPreferences prefs;
     private UsageStatsManager usage;
-    private String top="",current="",sent=null;
+    private final ActivityTracker tracker=new ActivityTracker();
+    private String current="",sent=null;
     private long scan,start,retry;
     private String configured="";
     private boolean initial=true,clearing=false,resumeAfterClear=false;
@@ -68,7 +69,7 @@ public final class Monitor extends Service {
         finalStatus=ok?"Discord acknowledged activity clear":"Clear not confirmed. Check Discord activity settings or restart Discord.";
         prefs.edit().putString("rpcStatus",finalStatus).putString("detected","").putString("detectedPkg","").putString("liveDetails","").putString("liveState","").putString("iconStatus","").apply();
         if(resumeAfterClear){
-            resumeAfterClear=false;finalStatus=null;current="";top="";initial=true;configured="";
+            resumeAfterClear=false;finalStatus=null;current="";tracker.reset();initial=true;configured="";
             prefs.edit().putBoolean("enabled",true).apply();h.post(tick);
         }else stopSelf();
     }
@@ -86,20 +87,21 @@ public final class Monitor extends Service {
         long appId=appId(config);
         if(appId!=0&&!rpc.connecting()&&now>=retry){retry=now+15000;rpc.connect(appId);}
         if(appId==0)prefs.edit().putString("rpcStatus","Enter your Discord application ID").apply();
-        long from=initial?now-3600000:Math.min(scan,now);
+        if(!initial&&now<scan){tracker.reset();initial=true;}
+        long from=initial?now-86400000L:scan;
         UsageEvents events=usage.queryEvents(from,now);
         if(events!=null){
             UsageEvents.Event event=new UsageEvents.Event();
             while(events.hasNextEvent()){
                 events.getNextEvent(event);
-                if(event.getEventType()==UsageEvents.Event.ACTIVITY_RESUMED||event.getEventType()==UsageEvents.Event.MOVE_TO_FOREGROUND)top=event.getPackageName();
-                else if(event.getEventType()==UsageEvents.Event.ACTIVITY_PAUSED&&event.getPackageName().equals(top))top="";
+                tracker.event(event.getPackageName(),event.getClassName(),event.getEventType(),event.getTimeStamp());
             }
+            initial=false;scan=now;
         }
-        initial=false;scan=now;
         PowerManager pm=getSystemService(PowerManager.class);
         KeyguardManager km=getSystemService(KeyguardManager.class);
-        String next=(pm.isInteractive()&&!km.isKeyguardLocked()&&eligible(top))?top:"";
+        long grace=Math.max(0,Math.min(300,prefs.getInt("backgroundGrace",30)))*1000L;
+        String next=(pm.isInteractive()&&!km.isKeyguardLocked())?tracker.select(current,now,grace,this::eligible):"";
         if(!next.equals(current)){
             current=next;start=now/1000;
             String title=label(next);
