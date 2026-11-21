@@ -1,246 +1,1052 @@
 package com.vyperia.rpc;
 
 import android.Manifest;
-import android.app.*;
-import android.content.*;
-import android.content.pm.*;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
-import android.os.*;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.Settings;
-import android.view.*;
-import android.widget.*;
-import java.util.*;
+import android.text.Editable;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.BaseAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
 
-public class MainActivity extends Activity{
-    private final int bg=0xff15101f, panel=0xff251c34, accent=0xffc6a5ff, muted=0xffbdb0d0;
-    private LinearLayout body;
-    private TextView status,game,timer,access,battery,liveDetails,iconStatus,socialStatus;
-    private ImageView appIcon;
-    private String shownPkg="";
-    private Button toggle;
-    private EditText id,details,state,image;
-    private android.content.SharedPreferences p;
-    private final Handler h=new Handler();
-    private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
-    private GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
-    private TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);return t;}
-    private void gap(LinearLayout l,int n){View v=new View(this);l.addView(v,new LinearLayout.LayoutParams(1,dp(n)));}
-    private LinearLayout card(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(dp(16),dp(16),dp(16),dp(16));l.setBackground(shape(panel,14));body.addView(l,new LinearLayout.LayoutParams(-1,-2));gap(body,12);return l;}
-    private Button button(LinearLayout l,String s,Runnable run){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextColor(0xff20152e);b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(accent));l.addView(b,new LinearLayout.LayoutParams(-1,dp(49)));b.setOnClickListener(v->run.run());return b;}
-    private EditText field(LinearLayout l,String hint,String val){EditText e=new EditText(this);e.setTextColor(Color.WHITE);e.setHintTextColor(muted);e.setHint(hint);e.setSingleLine(true);e.setText(val);l.addView(e,new LinearLayout.LayoutParams(-1,dp(53)));return e;}
-    @Override public void onCreate(Bundle b){
-        super.onCreate(b);p=getSharedPreferences(Monitor.PREF,MODE_PRIVATE);
-        getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(bg);
-        body=new LinearLayout(this);body.setOrientation(1);body.setPadding(dp(18),dp(20),dp(18),dp(24));scroll.addView(body);setContentView(scroll);
-        TextView brand=text("VYPERIA  /  RPC",13,accent);brand.setTypeface(null,Typeface.BOLD);body.addView(brand);gap(body,7);
-        TextView title=text("Your game. Your presence.",26,Color.WHITE);title.setTypeface(null,Typeface.BOLD);body.addView(title);
-        body.addView(text("Discord Rich Presence - Android",14,muted));gap(body,20);
-        LinearLayout live=card();live.addView(text("LIVE ACTIVITY",12,accent));gap(live,8);
-        LinearLayout preview=new LinearLayout(this);preview.setGravity(Gravity.CENTER_VERTICAL);live.addView(preview);
-        appIcon=new ImageView(this);appIcon.setImageResource(R.drawable.ic_rpc);preview.addView(appIcon,new LinearLayout.LayoutParams(dp(62),dp(62)));
-        LinearLayout desc=new LinearLayout(this);desc.setOrientation(1);desc.setPadding(dp(12),0,0,0);preview.addView(desc,new LinearLayout.LayoutParams(0,-2,1));
-        game=text("No game detected",23,Color.WHITE);game.setTypeface(null,Typeface.BOLD);desc.addView(game);timer=text("",14,muted);desc.addView(timer);
-        liveDetails=text("",14,muted);live.addView(liveDetails);iconStatus=text("",12,muted);live.addView(iconStatus);gap(live,12);
-        status=text("Stopped",14,muted);live.addView(status);gap(live,8);toggle=button(live,"Start monitoring",()->{
-            if(Monitor.running){rpcAction(Monitor.STOP);return;}
-            if(!consented()){requestConsent();return;}
-            if(!Monitor.allowed(this)){startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));return;}
-            if(standalone()){if(!SocialNative.available(this)||SocialNative.authState()!=2){Toast.makeText(this,"Link Discord first",Toast.LENGTH_LONG).show();return;}}else if(Monitor.appId(id.getText().toString())==0){id.setError("Enter your registered application ID");return;}
-            save();startForegroundService(new Intent(this,Monitor.class));
-            if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},8);
-        });
-        button(live,"Clear Discord activity & stop",()->rpcAction(Monitor.CLEAR));
-        button(live,"Restart RPC connection",()->rpcAction(Monitor.RESTART));
-        live.addView(text("Clear removes this RPC session, even if monitoring is stopped. Other Discord sessions and native activities must be cleared in Discord.",13,muted));
-        LinearLayout setup=card();setup.addView(text("DISCORD CONNECTION",12,accent));gap(setup,5);
-        setup.addView(text("Use an application ID you own. No token or password is needed.",14,muted));
-        id=field(setup,"Discord application ID",p.getString("appId",""));id.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
-        button(setup,"Save configuration",()->{if(Monitor.appId(id.getText().toString())==0){id.setError("Invalid application ID");return;}save();Toast.makeText(this,"Saved",Toast.LENGTH_SHORT).show();});
-        button(setup,"Discord Developer Portal",()->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://discord.com/developers/applications"))));
-        if(SocialNative.available(this)){
+public final class MainActivity extends Activity {
+    private static final int BG = 0xff10131c, BAR = 0xff171b27, PANEL = 0xff1c2130, FIELD = 0xff252c3e,
+        BORDER = 0xff343e55, WHITE = 0xffeef2ff, MUTED = 0xffaab5cd, BLUE = 0xffb4baff, PRIMARY = 0xff8e9afa,
+        LIVE = 0xff78d5aa, WARN = 0xffffbd8d;
+    private static final int ACTIVITY = 0, APPS = 1, CONNECTION = 2, EXPORT = 41;
+    private static final String[] PAGES = {"Activity", "Apps", "Connection"};
+    private static final String[] TYPES = {"Playing", "Listening", "Watching", "Competing"};
+    private static final int[] TYPE_IDS = {0, 2, 3, 5};
+    private static final String[] ONLINE = {"Leave status alone", "Online", "Idle", "Do not disturb", "Invisible"};
+    private static final String[] GRACE = {"Clear on exit", "15 seconds", "30 seconds", "2 minutes", "5 minutes"};
+    private static final int[] GRACE_SEC = {0, 15, 30, 120, 300};
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private SharedPreferences prefs;
+    private IconResolver previewIcons;
+    private final PreviewArt art = new PreviewArt();
+    private LinearLayout shell, work, nav, page;
+    private boolean wide, keyboard, sdk;
+    private int screen;
+    private long pageKey;
+    private List<Apps.App> catalog = Collections.emptyList();
+    private String searchText = "", previewPkg = "", exportPkg = "", drawnIcon = "";
+    private boolean imageMissing;
+    private TextView title, detail, state, elapsed, iconStatus, pulse, transportStatus, accountStatus;
+    private Button run, reset, reconnect, linkButton;
+    private boolean waitingForUsage;
+    private ImageView picture;
+
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        prefs = getSharedPreferences(Monitor.PREF, MODE_PRIVATE);
+        previewIcons = new IconResolver(this, prefs);
+        sdk = SocialNative.available(this);
+        if (sdk) {
             SocialNative.init(this);
-            LinearLayout social=card();social.addView(text("STANDALONE RPC (PREVIEW)",12,accent));gap(social,6);
-            Switch standalone=new Switch(this);standalone.setText("Use authenticated standalone RPC");standalone.setTextColor(Color.WHITE);standalone.setChecked(standalone());social.addView(standalone);
-            standalone.setOnCheckedChangeListener((v,on)->{p.edit().putString("connectionMode",on?"standalone":"local").apply();});
-            socialStatus=text("Not linked",14,muted);social.addView(socialStatus);
-            button(social,"Link Discord account",()->{
-                if(Monitor.running){Toast.makeText(this,"Stop monitoring before linking",Toast.LENGTH_LONG).show();return;}
-                if(!consented()){requestConsent();return;}
-                if(!SocialNative.init(this)){Toast.makeText(this,"Social SDK initialization failed",Toast.LENGTH_LONG).show();return;}
-                new AlertDialog.Builder(this).setTitle("Authorize Vyperia RPC")
-                    .setMessage("Link your own Discord account to let this app publish your selected activity and optionally change your online status. Authorization stays on this device. You can stop monitoring or revoke access at any time.")
-                    .setPositiveButton("Continue to Discord",(d,w)->{SocialNative.authorize(SocialNative.appId(this));SocialNative.startPump();})
-                    .setNegativeButton("Cancel",null).show();
-            });
-            button(social,"Forget linked session",()->{
-                if(Monitor.running){Toast.makeText(this,"Stop monitoring before forgetting the session",Toast.LENGTH_LONG).show();return;}
-                SocialNative.forget();
-            });
-            social.addView(text("Online status while connected",14,Color.WHITE));
-            social.addView(text("Choosing a status explicitly allows Vyperia to set your Discord online status while this connection is active. Leave the first option selected to avoid changing it.",13,muted));
-            Spinner online=new Spinner(this);
-            String[] statuses={"Do not change status","Online","Idle","Do not disturb","Invisible"};
-            ArrayAdapter<String> statusAdapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,statuses);
-            statusAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);online.setAdapter(statusAdapter);
-            online.setSelection(Math.max(0,Math.min(4,p.getInt("socialStatus",-1)+1)));social.addView(online);
-            online.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-                public void onItemSelected(android.widget.AdapterView<?> parent,View view,int index,long itemId){p.edit().putInt("socialStatus",index-1).apply();}
-                public void onNothingSelected(android.widget.AdapterView<?> parent){}
-            });
-            social.addView(text("Discord uses this application's registered name. The detected game is shown in the details. Uses the official Discord authorization screen. Linking is held in memory and must be repeated after the process is killed. Disconnecting ends this app's session. Status changes may remain in Discord until you change them again.",13,muted));
+            if (!prefs.contains("connectionMode") && !prefs.contains("rpcConsentV1"))
+                prefs.edit().putString("connectionMode", "standalone").apply();
         }
-        LinearLayout presence=card();presence.addView(text("ACTIVITY CUSTOMIZATION",12,accent));gap(presence,6);
-        Switch custom=new Switch(this);custom.setText("Use custom activity details");custom.setTextColor(Color.WHITE);custom.setChecked(p.getBoolean("customDetails",false));presence.addView(custom);
-        details=field(presence,"Custom details",p.getString("details","Mobile gaming"));
-        state=field(presence,"Custom state",p.getString("state","Playing on Android"));
-        details.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
-        state.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});
-        details.setEnabled(custom.isChecked());state.setEnabled(custom.isChecked());
-        custom.setOnCheckedChangeListener((v,on)->{p.edit().putBoolean("customDetails",on).apply();details.setEnabled(on);state.setEnabled(on);});
-        presence.addView(text("Off: Vyperia manages the game name, details and Android state automatically.",13,muted));gap(presence,12);
-        presence.addView(text("MAIN ACTIVITY IMAGE",12,accent));
-        RadioGroup modes=new RadioGroup(this);modes.setOrientation(1);presence.addView(modes);
-        String[] labels={"Discord application icon (default)","Automatic installed app icon","Custom image"};
-        String[] values={"default","auto","custom"};
-        String selected=p.getString("iconMode","default");
-        if("auto".equals(selected)&&!p.getBoolean("iconUploadConsent",false)){selected="default";p.edit().putString("iconMode","default").apply();}
-        for(int n=0;n<labels.length;n++){RadioButton r=new RadioButton(this);r.setId(101+n);r.setText(labels[n]);r.setTextColor(Color.WHITE);modes.addView(r);if(values[n].equals(selected))modes.check(101+n);}
-        image=field(presence,"Image asset key or HTTPS URL",p.getString("image",""));
-        image.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(300)});
-        image.setEnabled("custom".equals(selected));
-        modes.setOnCheckedChangeListener((g,which)->{
-            if(which<101||which>103)return;
-            String mode=values[which-101];
-            if("auto".equals(mode)&&!p.getBoolean("iconUploadConsent",false)){
-                new AlertDialog.Builder(this).setTitle("Use installed app icons?")
-                    .setMessage("Discord requires a public image URL. Vyperia will render the detected app's icon and upload only that PNG to Litterbox (Catbox) for up to 72 hours. Anyone with the URL can view it. No APK, app name, package name or account credentials are uploaded. The host can see your IP. This is optional.")
-                    .setPositiveButton("Enable icon uploads",(d,w)->{p.edit().putBoolean("iconUploadConsent",true).putString("iconMode","auto").apply();image.setEnabled(false);})
-                    .setNegativeButton("Cancel",(d,w)->modes.check(101)).setOnCancelListener(d->modes.check(101)).show();
+        previewPkg = prefs.getString("previewPkg", "");
+        if (saved != null) {
+            screen = saved.getInt("screen", ACTIVITY);
+            previewPkg = saved.getString("preview", "");
+            exportPkg = saved.getString("export", "");
+            searchText = saved.getString("search", "");
+        }
+
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        getWindow().getDecorView().setSystemUiVisibility(0);
+        if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
+        else {
+            getWindow().setStatusBarColor(BG);
+            getWindow().setNavigationBarColor(BAR);
+        }
+
+        shell = column();
+        shell.setBackgroundColor(BG);
+        shell.setFocusableInTouchMode(true);
+        LinearLayout header = row();
+        header.setBackgroundColor(BG);
+        header.setPadding(dp(16), dp(8), dp(16), dp(8));
+        ImageView mark = icon("pulse", BLUE);
+        mark.setPadding(dp(8), dp(8), dp(8), dp(8));
+        mark.setBackground(shape(FIELD, 10, BORDER));
+        header.addView(mark, lp(40, 40));
+        TextView name = text("Vyperia RPC", 21, WHITE, true);
+        name.setPadding(dp(11), 0, 0, 0);
+        header.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        shell.addView(header, lp(-1, 57));
+        line(shell);
+        work = column();
+        shell.addView(work, new LinearLayout.LayoutParams(-1, 0, 1));
+        page = column();
+        nav = row();
+        nav.setBackgroundColor(BAR);
+        work.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (r - l != oldR - oldL) v.post(this::arrange);
+        });
+        if (Build.VERSION.SDK_INT >= 30) shell.setOnApplyWindowInsetsListener((view, insets) -> {
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            Insets ime = insets.getInsets(WindowInsets.Type.ime());
+            view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+            keyboard = insets.isVisible(WindowInsets.Type.ime());
+            showNav();
+            return insets;
+        });
+        setContentView(shell);
+        arrange();
+        render();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putInt("screen", screen);
+        state.putString("preview", previewPkg);
+        state.putString("export", exportPkg);
+        state.putString("search", searchText);
+        super.onSaveInstanceState(state);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (screen == APPS) render();
+        if (waitingForUsage) {
+            waitingForUsage = false;
+            if (Monitor.allowed(this)) startOrStop();
+        }
+        main.removeCallbacks(refresh);
+        main.post(refresh);
+    }
+
+    @Override protected void onPause() {
+        main.removeCallbacks(refresh);
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        main.removeCallbacksAndMessages(null);
+        previewIcons.close();
+        io.shutdown();
+        super.onDestroy();
+    }
+
+    private void arrange() {
+        boolean rails = work.getWidth() == 0 ? getResources().getConfiguration().screenWidthDp >= 650 : work.getWidth() >= dp(650);
+        if (work.getChildCount() > 0 && wide == rails) return;
+        wide = rails;
+        work.removeAllViews();
+        work.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        if (wide) {
+            work.addView(nav, lp(142, -1));
+            work.addView(page, new LinearLayout.LayoutParams(0, -1, 1));
+        } else {
+            work.addView(page, new LinearLayout.LayoutParams(-1, 0, 1));
+            line(work);
+            work.addView(nav, lp(-1, -2));
+        }
+        drawNav();
+    }
+
+    private void drawNav() {
+        nav.removeAllViews();
+        nav.setOrientation(wide ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        nav.setPadding(dp(6), dp(6), dp(6), dp(6));
+        for (int i = 0; i < PAGES.length; i++) {
+            int target = i;
+            boolean selected = i == screen;
+            LinearLayout entry = wide ? row() : column();
+            entry.setGravity(wide ? Gravity.CENTER_VERTICAL : Gravity.CENTER);
+            entry.setPadding(dp(wide ? 10 : 0), 0, dp(wide ? 8 : 0), 0);
+            entry.setBackground(ripple(selected ? FIELD : BAR, 9, selected ? BORDER : 0));
+            entry.setSelected(selected);
+            ImageView glyph = icon(new String[]{"pulse", "grid", "link"}[i], selected ? BLUE : MUTED);
+            glyph.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            entry.addView(glyph, lp(21, 21));
+            TextView caption = text(PAGES[i], wide ? 13 : 11, selected ? WHITE : MUTED, selected);
+            caption.setGravity(wide ? Gravity.CENTER_VERTICAL : Gravity.CENTER);
+            caption.setPadding(dp(wide ? 8 : 0), dp(wide ? 0 : 3), 0, 0);
+            caption.setSingleLine(true);
+            caption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            entry.addView(caption, wide ? new LinearLayout.LayoutParams(0, -2, 1) : lp(-1, -2));
+            entry.setContentDescription(PAGES[i]);
+            entry.setOnClickListener(v -> {
+                if (screen == target) return;
+                screen = target;
+                render();
+            });
+            LinearLayout.LayoutParams params = wide ? lp(-1, 52) : new LinearLayout.LayoutParams(0, dp(54), 1);
+            if (wide) params.bottomMargin = dp(4);
+            else params.leftMargin = dp(2);
+            nav.addView(entry, params);
+        }
+        showNav();
+    }
+
+    private void showNav() { nav.setVisibility(!wide && keyboard ? View.GONE : View.VISIBLE); }
+
+    private void render() {
+        ++pageKey;
+        page.removeAllViews();
+        title = detail = state = elapsed = iconStatus = pulse = transportStatus = accountStatus = null;
+        picture = null;
+        run = reset = reconnect = linkButton = null;
+        drawnIcon = "";
+        imageMissing = false;
+        drawNav();
+        if (screen == APPS) apps();
+        else if (screen == CONNECTION) connection(scrolling());
+        else activity(scrolling());
+        page.setFocusableInTouchMode(true);
+        page.requestFocus();
+        update();
+    }
+
+    private LinearLayout scrolling() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        scroll.setBackgroundColor(BG);
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout contents = column();
+        contents.setPadding(dp(16), dp(13), dp(16), dp(22));
+        scroll.addView(contents);
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            contents.setAlpha(.72f);
+            contents.setTranslationY(dp(5));
+            contents.animate().alpha(1f).translationY(0f).setDuration(175).setInterpolator(new DecelerateInterpolator()).start();
+        }
+        return contents;
+    }
+
+    private void activity(LinearLayout body) {
+        heading(body, "Activity preview");
+        LinearLayout live = panel(body);
+        LinearLayout identity = row();
+        picture = new ImageView(this);
+        picture.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        picture.setBackground(shape(FIELD, 12, BORDER));
+        picture.setPadding(dp(8), dp(8), dp(8), dp(8));
+        identity.addView(picture, lp(67, 67));
+        LinearLayout words = column();
+        words.setPadding(dp(12), 0, 0, 0);
+        title = text("", 17, WHITE, true);
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        detail = text("", 14, WHITE, false);
+        state = text("", 13, MUTED, false);
+        elapsed = text("", 12, BLUE, false);
+        words.addView(title);
+        words.addView(detail);
+        words.addView(state);
+        words.addView(elapsed);
+        identity.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        live.addView(identity);
+        gap(live, 12);
+        iconStatus = text("", 12, MUTED, false);
+        live.addView(iconStatus);
+        gap(live, 9);
+        line(live);
+        gap(live, 9);
+        pulse = text("", 14, BLUE, true);
+        transportStatus = text("", 12, MUTED, false);
+        live.addView(pulse);
+        live.addView(transportStatus);
+        gap(live, 11);
+        LinearLayout actions = row();
+        run = action(actions, "Start activity", true, this::startOrStop);
+        Button preview = action(actions, "Preview app", false, this::pickPreview);
+        preview.setEnabled(!RpcPrefs.manual(prefs));
+        preview.setAlpha(preview.isEnabled() ? 1f : .5f);
+        live.addView(actions);
+
+        heading(body, "Customize");
+        LinearLayout controls = panel(body);
+        boolean manual = RpcPrefs.manual(prefs);
+        option(controls, "Activity source", manual ? "Manual activity" : "Follow tracked apps",
+            () -> choose("Activity source", new String[]{"Follow tracked apps", "Manual activity"}, manual ? 1 : 0, i -> {
+                prefs.edit().putString("activityMode", i == 1 ? RpcPrefs.MANUAL : RpcPrefs.FOLLOW).apply();
+                render();
+            }));
+        if (manual) option(controls, "Manual activity name", RpcPrefs.name(prefs),
+            () -> edit("Manual activity name", "manualName", RpcPrefs.name(prefs), 80, false));
+        int style = index(TYPE_IDS, prefs.getInt("activityType", 0));
+        option(controls, "Activity type", TYPES[style], () -> choose("Activity type", TYPES, style, value -> {
+            prefs.edit().putInt("activityType", TYPE_IDS[value]).apply();
+            render();
+        }));
+        option(controls, "Details", summary(RpcPrefs.format(prefs, "Details")), () -> template("Details"));
+        option(controls, "State", summary(RpcPrefs.format(prefs, "State")), () -> template("State"));
+        option(controls, "Phone name", RpcPrefs.fields(this, prefs, "").phone(),
+            () -> edit("Phone name", "phoneName", prefs.getString("phoneName", ""), 80, true));
+        option(controls, "Large image", modeLabel(prefs.getString("iconMode", RpcPrefs.DEFAULT)), () -> chooseIcon(""));
+        if (manual && prefs.getString("iconMode", RpcPrefs.DEFAULT).equals(RpcPrefs.INSTALLED)) {
+            String pkg = prefs.getString("manualIconPkg", "");
+            String app = Apps.name(this, pkg);
+            option(controls, "App for manual icon", app.isEmpty() ? "Choose an installed app" : app, () ->
+                pickApp("Choose icon from app", selected -> {
+                    prefs.edit().putString("manualIconPkg", selected).apply();
+                    render();
+                }));
+        }
+        gap(controls, 6);
+        toggle(controls, "Show elapsed time", prefs.getBoolean("showTimer", true), on -> prefs.edit().putBoolean("showTimer", on).apply());
+        reset = action(controls, "Reset elapsed time", false, () -> service(Monitor.RESET_TIMER));
+    }
+
+    private void connection(LinearLayout body) {
+        heading(body, "Discord connection");
+        LinearLayout card = panel(body);
+        boolean standalone = Monitor.standalone(prefs);
+        option(card, "Connection method", standalone ? "Discord account" : "Discord app on this phone", () -> {
+            String[] choices = sdk ? new String[]{"Discord app on this phone", "Discord account"} : new String[]{"Discord app on this phone"};
+            choose("Connect through", choices, standalone && sdk ? 1 : 0, i -> {
+                prefs.edit().putString("connectionMode", i == 1 ? "standalone" : "local").apply();
+                render();
+            });
+        });
+        transportStatus = text("", 13, MUTED, false);
+        card.addView(transportStatus);
+        gap(card, 10);
+        if (standalone && sdk) {
+            accountStatus = text("", 14, BLUE, true);
+            card.addView(accountStatus);
+            gap(card, 8);
+            LinearLayout actions = row();
+            linkButton = action(actions, "Link Discord", true, this::linkDiscord);
+            action(actions, "Disconnect account", false, () -> {
+                if (Monitor.running) { toast("Stop the current activity first."); return; }
+                SocialNative.unlink(this);
+                render();
+            });
+            card.addView(actions);
+            toggle(card, "Remember this Discord link", prefs.getBoolean("rememberDiscord", true), on -> {
+                SocialNative.remember(this, on);
+                update();
+            });
+            int online = Math.max(0, Math.min(ONLINE.length - 1, prefs.getInt("socialStatus", -1) + 1));
+            option(card, "Discord online status", ONLINE[online], () -> choose("Discord online status", ONLINE, online, i -> {
+                prefs.edit().putInt("socialStatus", i - 1).apply();
+                render();
+            }));
+            card.addView(text("Discord uses the registered application name. Your activity text and icon appear below it.", 12, MUTED, false));
+        } else {
+            long id = Monitor.localId(this, prefs);
+            option(card, "Discord application ID", id == 0 ? "Add an application ID" : Long.toString(id), this::applicationId);
+            option(card, "Discord Developer Portal", "Applications and activity assets",
+                () -> openUrl("https://discord.com/developers/applications"));
+            card.addView(text("Local mode uses the signed-in Discord app on this phone.", 12, MUTED, false));
+        }
+        gap(card, 9);
+        reconnect = action(card, "Reconnect activity", false, () -> service(Monitor.RESTART));
+
+        heading(body, "Background");
+        LinearLayout background = panel(body);
+        toggle(background, "Pause activity while locked", prefs.getBoolean("pauseOnLock", true),
+            on -> prefs.edit().putBoolean("pauseOnLock", on).apply());
+        toggle(background, "Resume if Android restarts the service", prefs.getBoolean("restart", false), on -> {
+            prefs.edit().putBoolean("restart", on).apply();
+            if (Monitor.running) service(null);
+        });
+        PowerManager power = getSystemService(PowerManager.class);
+        option(background, "Battery optimization", power.isIgnoringBatteryOptimizations(getPackageName()) ? "Unrestricted" : "Managed by Android",
+            this::batterySettings);
+        option(background, "App settings", "Notifications and background access", () ->
+            launch(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
+
+        heading(body, "Sharing and privacy");
+        LinearLayout privacy = panel(body);
+        toggle(privacy, "Host installed icons for Discord", prefs.getBoolean("iconUploadConsent", false), on -> {
+            if (on) allowIcons(this::render, this::render);
+            else {
+                prefs.edit().putBoolean("iconUploadConsent", false).apply();
+                render();
+            }
+        });
+        option(privacy, "Privacy policy", "Activity data and icon hosting", () -> readAsset("Privacy.txt", "Privacy policy"));
+        option(privacy, "SDK license notices", "Discord Social SDK and dependencies",
+            () -> readAsset("Discord-SDK-Notices.txt", "SDK license notices"));
+    }
+
+    private void apps() {
+        LinearLayout top = column();
+        top.setPadding(dp(15), dp(10), dp(15), dp(9));
+        heading(top, "Tracked apps");
+        toggle(top, "Detect games automatically", prefs.getBoolean("auto", true), on -> {
+            prefs.edit().putBoolean("auto", on).apply();
+            render();
+        });
+        int grace = index(GRACE_SEC, prefs.getInt("backgroundGrace", 30));
+        option(top, "Background grace period", GRACE[grace], () ->
+            choose("Keep activity when switching apps", GRACE, grace, i -> {
+                prefs.edit().putInt("backgroundGrace", GRACE_SEC[i]).apply();
+                render();
+            }));
+        if (!Monitor.allowed(this)) action(top, "Grant usage access", false, () -> launch(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)));
+        EditText search = field(searchText, "Search installed apps", 100);
+        top.addView(search, lp(-1, 46));
+        page.addView(top, lp(-1, -2));
+
+        ListView list = new ListView(this);
+        list.setDivider(new android.graphics.drawable.ColorDrawable(BORDER));
+        list.setDividerHeight(dp(1));
+        list.setClipToPadding(false);
+        list.setPadding(dp(15), 0, dp(15), dp(10));
+        page.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+        CatalogAdapter adapter = new CatalogAdapter();
+        list.setAdapter(adapter);
+        adapter.filter(searchText);
+        list.setOnItemClickListener((parent, v, i, id) -> appOptions(adapter.getItem(i)));
+        search.addTextChangedListener(watcher(value -> {
+            searchText = value;
+            adapter.filter(value);
+        }));
+        loadApps(() -> adapter.filter(searchText));
+    }
+
+    private void loadApps(Runnable loaded) {
+        long key = pageKey;
+        io.execute(() -> {
+            List<Apps.App> apps = Apps.list(this);
+            main.post(() -> {
+                if (isDestroyed() || key != pageKey) return;
+                catalog = apps;
+                loaded.run();
+            });
+        });
+    }
+
+    private final class CatalogAdapter extends BaseAdapter {
+        private final List<Apps.App> shown = new ArrayList<>();
+
+        void filter(String text) {
+            String query = text.trim().toLowerCase(Locale.ROOT);
+            shown.clear();
+            for (Apps.App app : catalog) if (app.name().toLowerCase(Locale.ROOT).contains(query)
+                || app.pkg().toLowerCase(Locale.ROOT).contains(query)) shown.add(app);
+            notifyDataSetChanged();
+        }
+
+        @Override public int getCount() { return shown.size(); }
+        @Override public Apps.App getItem(int i) { return shown.get(i); }
+        @Override public long getItemId(int i) { return i; }
+
+        @Override public View getView(int i, View old, ViewGroup parent) {
+            AppRow row = old instanceof AppRow ? (AppRow) old : new AppRow();
+            row.bind(getItem(i));
+            return row;
+        }
+    }
+
+    private final class AppRow extends LinearLayout {
+        final ImageView image;
+        final TextView name, rule;
+
+        AppRow() {
+            super(MainActivity.this);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setPadding(dp(12), dp(8), dp(9), dp(8));
+            setBackground(ripple(PANEL, 0, 0));
+            image = new ImageView(MainActivity.this);
+            addView(image, lp(40, 40));
+            LinearLayout words = column();
+            words.setPadding(dp(11), 0, dp(4), 0);
+            name = text("", 14, WHITE, true);
+            rule = text("", 12, MUTED, false);
+            words.addView(name);
+            words.addView(rule);
+            addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+            addView(icon("next", MUTED), lp(19, 19));
+        }
+
+        void bind(Apps.App app) {
+            image.setImageDrawable(Apps.icon(MainActivity.this, app.pkg()));
+            name.setText(app.name());
+            Set<String> excluded = prefs.getStringSet("deny", Collections.emptySet());
+            Set<String> selected = prefs.getStringSet("allow", Collections.emptySet());
+            String text = excluded.contains(app.pkg()) ? "Excluded" : selected.contains(app.pkg()) ? "Tracked"
+                : app.game() && prefs.getBoolean("auto", true) ? "Automatic game" : "Available to track";
+            if (!RpcPrefs.iconOverride(prefs, app.pkg()).isEmpty()) text += " · Image override";
+            rule.setText(text);
+        }
+    }
+
+    private void appOptions(Apps.App app) {
+        String pkg = app.pkg();
+        new AlertDialog.Builder(this).setTitle(app.name()).setItems(new String[]{
+            "Track this app", "Exclude this app", "Follow automatic detection", "Activity image", "Export installed icon", "Use in preview"
+        }, (dialog, i) -> {
+            if (i <= 2) {
+                Set<String> allow = new HashSet<>(prefs.getStringSet("allow", Collections.emptySet()));
+                Set<String> deny = new HashSet<>(prefs.getStringSet("deny", Collections.emptySet()));
+                allow.remove(pkg);
+                deny.remove(pkg);
+                if (i == 0) allow.add(pkg);
+                if (i == 1) deny.add(pkg);
+                prefs.edit().putStringSet("allow", allow).putStringSet("deny", deny).apply();
+                render();
+            } else if (i == 3) chooseIcon(pkg);
+            else if (i == 4) exportIcon(pkg);
+            else {
+                previewPkg = pkg;
+                prefs.edit().putString("previewPkg", pkg).apply();
+                screen = ACTIVITY;
+                render();
+            }
+        }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void pickPreview() {
+        pickApp("Preview an app", pkg -> {
+            previewPkg = pkg;
+            prefs.edit().putString("previewPkg", pkg).apply();
+            update();
+        });
+    }
+
+    private void pickApp(String title, Consumer<String> selected) {
+        loadApps(() -> {
+            if (catalog.isEmpty()) { toast("No installed apps found."); return; }
+            LinearLayout panel = column();
+            panel.setPadding(dp(15), dp(8), dp(15), 0);
+            EditText query = field("", "Find an app", 100);
+            panel.addView(query, lp(-1, 43));
+            ListView list = new ListView(this);
+            CatalogAdapter adapter = new CatalogAdapter();
+            list.setAdapter(adapter);
+            adapter.filter("");
+            query.addTextChangedListener(watcher(adapter::filter));
+            int height = Math.max(125, Math.min(330, getResources().getConfiguration().screenHeightDp / 2));
+            panel.addView(list, lp(-1, height));
+            AlertDialog dialog = new AlertDialog.Builder(this).setTitle(title).setView(panel)
+                .setNegativeButton("Cancel", null).create();
+            list.setOnItemClickListener((p, v, i, id) -> {
+                String pkg = adapter.getItem(i).pkg();
+                dialog.dismiss();
+                selected.accept(pkg);
+            });
+            query.clearFocus();
+            dialog.show();
+            if (dialog.getWindow() != null) dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        });
+    }
+
+    private void chooseIcon(String pkg) {
+        boolean perApp = !pkg.isEmpty();
+        String[] base = {"Discord application icon", "Installed app icon", "Hosted image or Discord asset"};
+        String[] choices = perApp ? new String[]{"Use activity default", base[0], base[1], base[2]} : base;
+        String rule = RpcPrefs.iconOverride(prefs, pkg);
+        String mode = RpcPrefs.iconMode(prefs, pkg);
+        int source = mode.equals(RpcPrefs.INSTALLED) ? 1 : mode.equals(RpcPrefs.CUSTOM) ? 2 : 0;
+        int pos = perApp ? rule.isEmpty() ? 0 : source + 1 : source;
+        choose(perApp ? Apps.name(this, pkg) + " · Activity image" : "Large activity image", choices, pos, n -> {
+            int i = perApp ? n - 1 : n;
+            if (i < 0) {
+                prefs.edit().remove("icon:" + pkg).apply();
+                render();
+            } else if (i == 2) customImage(pkg);
+            else {
+                Runnable save = () -> {
+                    prefs.edit().putString(perApp ? "icon:" + pkg : "iconMode", i == 1 ? RpcPrefs.INSTALLED : RpcPrefs.DEFAULT).apply();
+                    render();
+                };
+                if (i == 1 && !prefs.getBoolean("iconUploadConsent", false)) allowIcons(save, () -> {});
+                else save.run();
+            }
+        });
+    }
+
+    private void customImage(String pkg) {
+        EditText value = field(RpcPrefs.iconReference(prefs, pkg), "HTTPS URL or asset key", 512);
+        showInput("Activity image", "Use a public HTTPS image or an asset key from your Discord application.", value, text -> {
+            String ref = RpcPrefs.safeImage(text);
+            if (ref.isEmpty()) { toast("Enter a public HTTPS URL or a Discord asset key."); return; }
+            if (pkg.isEmpty()) prefs.edit().putString("image", ref).putString("iconMode", RpcPrefs.CUSTOM).apply();
+            else prefs.edit().putString("icon:" + pkg, "image:" + ref).apply();
+            render();
+        });
+    }
+
+    private void allowIcons(Runnable allow, Runnable cancel) {
+        new AlertDialog.Builder(this).setTitle("Use installed icons on Discord?")
+            .setMessage("Vyperia can send the selected app’s 256 px PNG to Litterbox so Discord can load it. The image is public to anyone with the link for up to 72 hours.")
+            .setPositiveButton("Enable icon hosting", (d, i) -> {
+                prefs.edit().putBoolean("iconUploadConsent", true).apply();
+                allow.run();
+            }).setNegativeButton("Cancel", (d, i) -> cancel.run()).setOnCancelListener(d -> cancel.run()).show();
+    }
+
+    private void exportIcon(String pkg) {
+        exportPkg = pkg;
+        launch(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/png")
+            .putExtra(Intent.EXTRA_TITLE, pkg + "-icon.png"), EXPORT);
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != EXPORT) return;
+        String pkg = exportPkg;
+        exportPkg = "";
+        if (result != RESULT_OK || data == null || data.getData() == null || pkg.isEmpty()) return;
+        Uri dest = data.getData();
+        io.execute(() -> {
+            boolean ok = false;
+            try {
+                byte[] png = IconResolver.render(this, pkg);
+                try (OutputStream out = getContentResolver().openOutputStream(dest)) {
+                    if (out == null) throw new IOException("File provider unavailable");
+                    out.write(png);
+                    ok = true;
+                }
+            } catch (Exception ignored) {}
+            boolean saved = ok;
+            main.post(() -> { if (!isDestroyed()) toast(saved ? "Icon saved as PNG." : "Couldn’t save the icon."); });
+        });
+    }
+
+    private void template(String label) {
+        LinearLayout panel = column();
+        panel.setPadding(dp(15), dp(10), dp(15), dp(6));
+        EditText input = field(RpcPrefs.format(prefs, label), "Optional text", 300);
+        input.setSelection(input.length());
+        TextView output = text("", 13, BLUE, false);
+        panel.addView(input, lp(-1, 46));
+        gap(panel, 8);
+        panel.addView(output);
+        Runnable sample = () -> {
+            String preview = Presence.render(input.getText().toString(), RpcPrefs.fields(this, prefs, previewName()));
+            output.setText(preview.isEmpty() ? "Line hidden" : preview);
+        };
+        input.addTextChangedListener(watcher(x -> sample.run()));
+        sample.run();
+        gap(panel, 9);
+        LinearLayout actions = row();
+        action(actions, "Insert field", false, () -> new AlertDialog.Builder(this).setTitle("Insert into " + label.toLowerCase(Locale.ROOT))
+            .setItems(RpcPrefs.LABELS, (d, i) -> {
+                int start = Math.max(0, Math.min(input.getSelectionStart(), input.getSelectionEnd()));
+                int end = Math.max(start, Math.max(input.getSelectionStart(), input.getSelectionEnd()));
+                input.getText().replace(start, end, "{" + RpcPrefs.KEYS[i] + "}");
+            }).show());
+        action(actions, "Use a preset", false, () -> {
+            String[] names = {"App name", "Phone name", "Android version", "Device model", "Battery level", "Hide line"};
+            String[] values = {"{app}", "{phone}", "Android {android}", "{model}", "Battery {battery}", ""};
+            new AlertDialog.Builder(this).setTitle("Line presets").setItems(names, (d, i) -> {
+                input.setText(values[i]); input.setSelection(input.length());
+            }).show();
+        });
+        panel.addView(actions);
+        new AlertDialog.Builder(this).setTitle(label).setView(panel)
+            .setPositiveButton("Save", (d, i) -> {
+                prefs.edit().putString("template" + label, input.getText().toString()).apply();
+                render();
+            }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void edit(String title, String key, String value, int limit, boolean reset) {
+        EditText entry = field(value, reset ? "Use Android’s device name" : title, limit);
+        showInput(title, "", entry, text -> {
+            prefs.edit().putString(key, text).apply();
+            render();
+        });
+    }
+
+    private void applicationId() {
+        long current = Monitor.localId(this, prefs);
+        EditText input = field(current == 0 ? "" : Long.toString(current), "Discord application ID", 20);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        showInput("Discord application ID", "Use the ID of a Discord application you own.", input, text -> {
+            if (Monitor.appId(text) == 0) { toast("Enter a valid application ID."); return; }
+            prefs.edit().putString("appId", text).apply();
+            render();
+        });
+    }
+
+    private void linkDiscord() {
+        if (Monitor.running) { toast("Stop the current activity before changing accounts."); return; }
+        if (!sdk || !SocialNative.init(this)) { toast("Discord Social SDK could not initialize."); return; }
+        if (SocialNative.authState() == 1) { toast("Discord authorization is already open."); return; }
+        consent(() -> {
+            SocialNative.authorize(SocialNative.appId(this));
+            SocialNative.startPump();
+            update();
+        });
+    }
+
+    private void startOrStop() {
+        if (Monitor.running) { service(Monitor.STOP); return; }
+        if (Monitor.standalone(prefs) && (!sdk || SocialNative.authState() != 2)) {
+            screen = CONNECTION;
+            render();
+            toast("Link Discord to start an account session.");
+            return;
+        }
+        if (!Monitor.standalone(prefs) && Monitor.localId(this, prefs) == 0) {
+            screen = CONNECTION;
+            render();
+            applicationId();
+            return;
+        }
+        consent(() -> {
+            if (!RpcPrefs.manual(prefs) && !Monitor.allowed(this)) {
+                waitingForUsage = true;
+                launch(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
                 return;
             }
-            p.edit().putString("iconMode",mode).apply();image.setEnabled("custom".equals(mode));
+            service(null);
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 8);
         });
-        button(presence,"Disable icon uploads",()->{p.edit().putBoolean("iconUploadConsent",false).putString("iconMode","default").apply();modes.check(101);image.setEnabled(false);});
-        presence.addView(text("Automatic mode uses the actual installed icon, including sideloaded apps. A temporary public URL is required. If hosting fails, Discord uses its application icon.",13,muted));
-        button(presence,"Save presence settings",()->{savePresence();Toast.makeText(this,"Presence settings saved",Toast.LENGTH_SHORT).show();});
-        LinearLayout power=card();power.addView(text("BACKGROUND & BATTERY",12,accent));gap(power,6);
-        battery=text("",14,muted);power.addView(battery);
-        button(power,"Allow unrestricted battery usage",()->{
-            PowerManager pm=getSystemService(PowerManager.class);
-            if(pm.isIgnoringBatteryOptimizations(getPackageName()))openBatterySettings();
-            else try{startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,Uri.parse("package:"+getPackageName())));}catch(Exception e){openBatterySettings();}
+    }
+
+    private void consent(Runnable confirmed) {
+        if (prefs.getBoolean("rpcConsentV1", false)) { confirmed.run(); return; }
+        new AlertDialog.Builder(this).setTitle("Share activity on Discord?")
+            .setMessage("Vyperia shares your configured activity when you start it. Follow apps uses Android Usage Access to pick the activity. Confirm you meet Discord’s minimum age in your country and agree to its terms.")
+            .setPositiveButton("I agree", (d, i) -> {
+                prefs.edit().putBoolean("rpcConsentV1", true).apply();
+                confirmed.run();
+            }).setNeutralButton("Discord terms", (d, i) -> openUrl("https://discord.com/terms"))
+            .setNegativeButton("Cancel", null).show();
+    }
+
+    private void service(String action) {
+        try { startForegroundService(new Intent(this, Monitor.class).setAction(action)); }
+        catch (RuntimeException e) { toast("Android couldn’t start activity monitoring."); }
+    }
+
+    private String previewName() {
+        if (RpcPrefs.manual(prefs)) return RpcPrefs.name(prefs);
+        String name = Monitor.running ? prefs.getString("detected", "") : "";
+        if (name.isEmpty()) name = Apps.name(this, previewPkg);
+        return name.isEmpty() ? "Selected app" : name;
+    }
+
+    private final Runnable refresh = new Runnable() {
+        @Override public void run() {
+            update();
+            main.postDelayed(this, 700);
+        }
+    };
+
+    private void update() {
+        if (transportStatus != null) {
+            String status = prefs.getString("rpcStatus", "Monitoring stopped");
+            transportStatus.setText(status);
+        }
+        if (accountStatus != null && sdk) {
+            accountStatus.setText(SocialNative.accountStatus());
+            int auth = SocialNative.authState();
+            linkButton.setText(auth == 2 ? "Link again" : auth == 1 ? "Linking…" : "Link Discord");
+            linkButton.setEnabled(auth != 1);
+        }
+        if (reconnect != null) reconnect.setEnabled(Monitor.running);
+        if (title == null) return;
+
+        boolean manual = RpcPrefs.manual(prefs);
+        String detected = Monitor.running ? prefs.getString("detected", "") : "";
+        String pkg = manual ? prefs.getString("manualIconPkg", "")
+            : Monitor.running && !detected.isEmpty() ? prefs.getString("detectedPkg", "") : previewPkg;
+        String label = previewName();
+        long start = Monitor.running ? prefs.getLong("start", 0) : 0;
+        String phase = Monitor.running ? prefs.getString("publishStatus", "Starting…") : "Stopped";
+        Presence example = RpcPrefs.build(this, prefs, label, start, "");
+        title.setText(label);
+        show(detail, detected.isEmpty() ? example.details() : prefs.getString("liveDetails", ""));
+        show(state, detected.isEmpty() ? example.state() : prefs.getString("liveState", ""));
+        long time = Math.max(0, System.currentTimeMillis() / 1000 - start);
+        show(elapsed, !prefs.getBoolean("showTimer", true) || phase.startsWith("Paused") ? "" : start == 0 ? "Elapsed timer"
+            : String.format(Locale.ROOT, "%02d:%02d:%02d elapsed", time / 3600, time / 60 % 60, time % 60));
+        String mode = RpcPrefs.iconMode(prefs, pkg);
+        String draw = mode.equals(RpcPrefs.INSTALLED) ? pkg : "";
+        String address = mode.equals(RpcPrefs.CUSTOM) ? RpcPrefs.iconReference(prefs, pkg) : "";
+        String key = mode + "|" + draw + "|" + address;
+        if (!drawnIcon.equals(key)) {
+            drawnIcon = key;
+            imageMissing = false;
+            picture.setImageDrawable(Apps.icon(this, draw));
+            if (address.startsWith("https://")) loadImage(key, address);
+        }
+        String source = Monitor.running && !detected.isEmpty() ? prefs.getString("iconStatus", "")
+            : previewIcons.resolve(pkg, false, () -> {}).status();
+        show(iconStatus, imageMissing ? source + " · preview unavailable" : source);
+        pulse.setText(phase);
+        pulse.setTextColor(phase.equals("Activity accepted") ? LIVE : phase.startsWith("Retry") ? WARN : BLUE);
+        run.setText(Monitor.running ? "Stop activity" : "Start activity");
+        reset.setEnabled(Monitor.running && start > 0);
+        reset.setAlpha(reset.isEnabled() ? 1f : .48f);
+    }
+
+    private void loadImage(String key, String address) {
+        long revision = pageKey;
+        io.execute(() -> {
+            Bitmap image = art.load(address);
+            main.post(() -> {
+                if (isDestroyed() || pageKey != revision || !drawnIcon.equals(key)) return;
+                if (image == null) {
+                    imageMissing = true;
+                    update();
+                } else picture.setImageBitmap(image);
+            });
         });
-        button(power,"Battery optimization settings",()->{try{startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));}catch(Exception e){openBatterySettings();}});
-        button(power,"App battery / background settings",this::openBatterySettings);
-        Switch restart=new Switch(this);restart.setText("Restart monitoring after system kills");restart.setTextColor(Color.WHITE);restart.setChecked(p.getBoolean("restart",false));power.addView(restart);
-        restart.setOnCheckedChangeListener((v,on)->{p.edit().putBoolean("restart",on).apply();if(Monitor.running)startForegroundService(new Intent(this,Monitor.class));});
-        power.addView(text("On REDMAGIC, allow background activity and auto-start if offered, and lock Vyperia RPC in Recent Apps. Android force-stop and manufacturer task killers can still stop the service.",13,muted));
-        LinearLayout settings=card();settings.addView(text("GAME DETECTION",12,accent));gap(settings,6);
-        access=text("",14,muted);settings.addView(access);
-        button(settings,"Grant usage access",()->startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)));
-        Switch auto=new Switch(this);auto.setText("Automatically detect games");auto.setTextColor(Color.WHITE);auto.setChecked(p.getBoolean("auto",true));settings.addView(auto);auto.setOnCheckedChangeListener((v,on)->p.edit().putBoolean("auto",on).apply());
-        button(settings,"Choose additional apps",()->choose(false));button(settings,"Exclude apps",()->choose(true));
-        gap(settings,8);
-        settings.addView(text("Background activity grace period",15,Color.WHITE));
-        Spinner grace=new Spinner(this);
-        String[] options={"Off - clear when no longer visible","30 seconds (default)","2 minutes","5 minutes"};
-        int[] seconds={0,30,120,300};
-        ArrayAdapter<String> graceAdapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,options);
-        graceAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);grace.setAdapter(graceAdapter);
-        int value=p.getInt("backgroundGrace",30),pos=1;
-        for(int n=0;n<seconds.length;n++)if(seconds[n]==value)pos=n;
-        grace.setSelection(pos);settings.addView(grace,new LinearLayout.LayoutParams(-1,dp(48)));
-        grace.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(android.widget.AdapterView<?> parent,View view,int index,long itemId){p.edit().putInt("backgroundGrace",seconds[index]).apply();}
-            public void onNothingSelected(android.widget.AdapterView<?> parent){}
-        });
-        settings.addView(text("Floating windows and split screen no longer interrupt visible games. The grace period keeps your activity during short background switches; locking the phone clears it immediately.",13,muted));
-        LinearLayout legal=card();legal.addView(text("PRIVACY & LICENSES",12,accent));gap(legal,5);
-        button(legal,"Privacy policy",()->openInfo("https://gitlab.com/ltseverydayyou/vyperia-rpc/-/blob/main/PRIVACY.md"));
-        button(legal,"Discord terms",()->openInfo("https://discord.com/terms"));
-        button(legal,"Third-party license notices",()->showAsset("Discord-SDK-Notices.txt","Third-party license notices"));
-        body.addView(text("Vyperia RPC 1.0.1 - Standalone RPC preview",12,muted));h.post(refresh);
     }
-    private boolean consented(){return p.getBoolean("rpcConsentV1",false);}
-    private void openInfo(String url){startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}
-    private void requestConsent(){
-        new AlertDialog.Builder(this).setTitle("Before using Discord RPC")
-            .setMessage("I confirm that I meet Discord's minimum age in my country (at least 13), agree to Discord's terms, and understand that this app reads Android activity locally and shares the selected activity with Discord. I can stop monitoring or revoke access at any time.")
-            .setPositiveButton("I agree",(d,w)->{p.edit().putBoolean("rpcConsentV1",true).apply();Toast.makeText(this,"Consent saved. Continue with setup.",Toast.LENGTH_SHORT).show();})
-            .setNeutralButton("Privacy policy",(d,w)->openInfo("https://gitlab.com/ltseverydayyou/vyperia-rpc/-/blob/main/PRIVACY.md"))
-            .setNegativeButton("Cancel",null).show();
+
+    private String modeLabel(String mode) {
+        return mode.equals(RpcPrefs.INSTALLED) ? "Installed app icon"
+            : mode.equals(RpcPrefs.CUSTOM) ? "Hosted image or Discord asset" : "Discord application icon";
     }
-    private void showAsset(String file,String title){
-        try(java.io.InputStream in=getAssets().open(file);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
-            byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
-            ScrollView scroll=new ScrollView(this);TextView content=text(out.toString("UTF-8"),13,Color.WHITE);content.setPadding(dp(16),dp(12),dp(16),dp(12));scroll.addView(content);
-            new AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Close",null).show();
-        }catch(Exception e){Toast.makeText(this,"Notices unavailable",Toast.LENGTH_SHORT).show();}
+
+    private String summary(String value) { return value.isEmpty() ? "Hidden" : value; }
+
+    private void batterySettings() {
+        PowerManager power = getSystemService(PowerManager.class);
+        Intent intent = power.isIgnoringBatteryOptimizations(getPackageName())
+            ? new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            : new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()));
+        launch(intent);
     }
-    private void save(){p.edit().putString("appId",id.getText().toString().trim()).apply();savePresence();}
-    private void savePresence(){p.edit().putString("details",details.getText().toString().trim()).putString("state",state.getText().toString().trim()).putString("image",image.getText().toString().trim()).apply();}
-    private void openBatterySettings(){startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));}
-    private boolean standalone(){return SocialNative.available(this)&&"standalone".equals(p.getString("connectionMode","local"));}
-    private void rpcAction(String action){
-        if(Monitor.RESTART.equals(action)&&!consented()){requestConsent();return;}
-        if(standalone()&&SocialNative.authState()!=2){Toast.makeText(this,"Link Discord first",Toast.LENGTH_LONG).show();return;}
-        if(!standalone()&&Monitor.appId(p.getString("appId",""))==0){Toast.makeText(this,"Save your Discord application ID first",Toast.LENGTH_LONG).show();return;}
-        startForegroundService(new Intent(this,Monitor.class).setAction(action));
+
+    private void readAsset(String file, String title) {
+        try (java.io.InputStream in = getAssets().open(file)) {
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            for (int length; (length = in.read(buffer)) >= 0;) bytes.write(buffer, 0, length);
+            ScrollView scroll = new ScrollView(this);
+            TextView text = text(bytes.toString("UTF-8"), 13, WHITE, false);
+            text.setPadding(dp(14), dp(8), dp(14), dp(8));
+            scroll.addView(text);
+            new AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Done", null).show();
+        } catch (IOException e) { toast("Information unavailable."); }
     }
-    private void choose(boolean block){
-        String key=block?"deny":"allow";
-        Set<String> picked=new HashSet<>(p.getStringSet(key,Collections.emptySet()));
-        PackageManager pm=getPackageManager();
-        ArrayList<ResolveInfo> apps=new ArrayList<>(pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0));
-        apps.sort(Comparator.comparing(a->a.loadLabel(pm).toString(),String.CASE_INSENSITIVE_ORDER));
-        ArrayList<ResolveInfo> all=new ArrayList<>(),visible=new ArrayList<>();
-        Set<String> seen=new HashSet<>();
-        for(ResolveInfo a:apps){String pkg=a.activityInfo.packageName;if(pkg.equals(getPackageName())||pkg.equals("com.discord")||!seen.add(pkg))continue;all.add(a);}
-        visible.addAll(all);
-        LinearLayout wrap=new LinearLayout(this);wrap.setOrientation(1);wrap.setPadding(dp(12),0,dp(12),0);
-        EditText search=field(wrap,"Search apps or package names","");
-        TextView count=text("",13,muted);wrap.addView(count);
-        ListView list=new ListView(this);wrap.addView(list,new LinearLayout.LayoutParams(-1,dp(380)));
-        BaseAdapter adapter=new BaseAdapter(){
-            public int getCount(){return visible.size();}
-            public Object getItem(int n){return visible.get(n);}
-            public long getItemId(int n){return n;}
-            public View getView(int n,View old,ViewGroup parent){
-                ResolveInfo a=visible.get(n);String pkg=a.activityInfo.packageName;
-                LinearLayout row=new LinearLayout(MainActivity.this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(6),dp(7),dp(6),dp(7));
-                ImageView icon=new ImageView(MainActivity.this);try{icon.setImageDrawable(pm.getApplicationIcon(pkg));}catch(Exception e){icon.setImageResource(R.drawable.ic_rpc);}
-                row.addView(icon,new LinearLayout.LayoutParams(dp(42),dp(42)));
-                LinearLayout labels=new LinearLayout(MainActivity.this);labels.setOrientation(1);labels.setPadding(dp(12),0,dp(6),0);row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
-                labels.addView(text(a.loadLabel(pm).toString(),15,Color.WHITE));labels.addView(text(pkg,11,muted));
-                CheckBox check=new CheckBox(MainActivity.this);check.setChecked(picked.contains(pkg));check.setClickable(false);check.setFocusable(false);row.addView(check);
-                row.setOnClickListener(v->{if(!picked.add(pkg))picked.remove(pkg);check.setChecked(picked.contains(pkg));count.setText(picked.size()+" selected");});
-                return row;
-            }
+
+    private void launch(Intent intent) { launch(intent, -1); }
+
+    private void launch(Intent intent, int request) {
+        try {
+            if (request < 0) startActivity(intent);
+            else startActivityForResult(intent, request);
+        } catch (RuntimeException e) { toast("Android couldn’t open this screen."); }
+    }
+
+    private void openUrl(String address) { launch(new Intent(Intent.ACTION_VIEW, Uri.parse(address))); }
+
+    private void choose(String title, String[] items, int active, java.util.function.IntConsumer click) {
+        new AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(items, active, (dialog, n) -> {
+            dialog.dismiss();
+            click.accept(n);
+        }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void showInput(String title, String message, EditText field, Consumer<String> save) {
+        LinearLayout wrap = column();
+        wrap.setPadding(dp(15), dp(10), dp(15), 0);
+        wrap.addView(field, lp(-1, 46));
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle(title).setView(wrap)
+            .setPositiveButton("Save", (d, i) -> save.accept(field.getText().toString().trim())).setNegativeButton("Cancel", null);
+        if (!message.isEmpty()) dialog.setMessage(message);
+        dialog.show();
+    }
+
+    private void option(LinearLayout box, String name, String value, Runnable click) {
+        LinearLayout row = row();
+        row.setPadding(dp(6), dp(8), dp(5), dp(8));
+        row.setBackground(ripple(PANEL, 7, 0));
+        LinearLayout words = column();
+        words.addView(text(name, 14, WHITE, true));
+        TextView info = text(value, 12, MUTED, false);
+        info.setMaxLines(2);
+        info.setEllipsize(TextUtils.TruncateAt.END);
+        words.addView(info);
+        row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(icon("next", MUTED), lp(18, 18));
+        box.addView(row, lp(-1, -2));
+        row.setOnClickListener(v -> click.run());
+    }
+
+    private void toggle(LinearLayout box, String label, boolean enabled, Consumer<Boolean> change) {
+        Switch pref = new Switch(this);
+        pref.setText(label);
+        pref.setTextColor(WHITE);
+        pref.setTextSize(14);
+        pref.setChecked(enabled);
+        pref.setMinHeight(dp(44));
+        pref.setPadding(dp(6), dp(2), dp(5), dp(2));
+        box.addView(pref, lp(-1, -2));
+        pref.setOnCheckedChangeListener((button, value) -> change.accept(value));
+    }
+
+    private Button action(LinearLayout parent, String name, boolean filled, Runnable run) {
+        Button button = new Button(this);
+        button.setText(name);
+        button.setTextSize(13);
+        button.setAllCaps(false);
+        button.setGravity(Gravity.CENTER);
+        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        button.setTextColor(filled ? BG : WHITE);
+        button.setBackground(ripple(filled ? PRIMARY : FIELD, 8, filled ? 0 : BORDER));
+        button.setPadding(dp(9), 0, dp(9), 0);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setOnClickListener(v -> run.run());
+        LinearLayout.LayoutParams params = parent.getOrientation() == LinearLayout.HORIZONTAL
+            ? new LinearLayout.LayoutParams(0, dp(45), 1) : lp(-1, 45);
+        if (parent.getChildCount() > 0 && parent.getOrientation() == LinearLayout.HORIZONTAL) params.leftMargin = dp(8);
+        parent.addView(button, params);
+        return button;
+    }
+
+    private void heading(LinearLayout body, String label) {
+        TextView text = text(label, 16, WHITE, true);
+        text.setPadding(dp(2), dp(5), 0, dp(8));
+        body.addView(text);
+    }
+
+    private LinearLayout panel(LinearLayout body) {
+        LinearLayout content = column();
+        content.setBackground(shape(PANEL, 13, BORDER));
+        content.setPadding(dp(14), dp(13), dp(14), dp(13));
+        LinearLayout.LayoutParams params = lp(-1, -2);
+        params.bottomMargin = dp(10);
+        body.addView(content, params);
+        return content;
+    }
+
+    private EditText field(String value, String hint, int limit) {
+        EditText edit = new EditText(this);
+        edit.setSingleLine(true);
+        edit.setTextSize(14);
+        edit.setTextColor(WHITE);
+        edit.setHintTextColor(MUTED);
+        edit.setBackground(shape(FIELD, 8, BORDER));
+        edit.setPadding(dp(11), 0, dp(11), 0);
+        edit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit)});
+        edit.setText(value);
+        edit.setHint(hint);
+        return edit;
+    }
+
+    private TextWatcher watcher(Consumer<String> callback) {
+        return new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) { callback.accept(text.toString()); }
+            @Override public void afterTextChanged(Editable text) {}
         };
-        list.setAdapter(adapter);count.setText(picked.size()+" selected");
-        search.addTextChangedListener(new android.text.TextWatcher(){
-            public void beforeTextChanged(CharSequence s,int st,int c,int a){}
-            public void onTextChanged(CharSequence s,int st,int before,int c){String q=s.toString().toLowerCase(Locale.ROOT);visible.clear();for(ResolveInfo a:all)if(a.loadLabel(pm).toString().toLowerCase(Locale.ROOT).contains(q)||a.activityInfo.packageName.toLowerCase(Locale.ROOT).contains(q))visible.add(a);adapter.notifyDataSetChanged();}
-            public void afterTextChanged(android.text.Editable e){}
-        });
-        new AlertDialog.Builder(this).setTitle(block?"Excluded apps":"Additional tracked apps").setView(wrap).setPositiveButton("Save",(d,w)->p.edit().putStringSet(key,picked).apply()).setNegativeButton("Cancel",null).show();
     }
-    private final Runnable refresh=new Runnable(){public void run(){
-        if(socialStatus!=null)socialStatus.setText(SocialNative.status());
-        String name=p.getString("detected","");game.setText(name.isEmpty()?"No game detected":name);
-        String pkg=p.getString("detectedPkg","");
-        if(!pkg.equals(shownPkg)){shownPkg=pkg;try{appIcon.setImageDrawable(getPackageManager().getApplicationIcon(pkg));}catch(Exception e){appIcon.setImageResource(R.drawable.ic_rpc);}}
-        liveDetails.setText(name.isEmpty()?"":p.getString("liveDetails","")+" - "+p.getString("liveState",""));
-        iconStatus.setText(p.getString("iconStatus",""));
-        PowerManager pm=getSystemService(PowerManager.class);
-        battery.setText(pm.isIgnoringBatteryOptimizations(getPackageName())?"Battery optimization exemption granted":"Battery optimization enabled - may interrupt monitoring");
-        long secs=Math.max(0,System.currentTimeMillis()/1000-p.getLong("start",0));timer.setText(name.isEmpty()?"Waiting for activity":String.format(Locale.ROOT,"%02d:%02d:%02d elapsed",secs/3600,(secs/60)%60,secs%60));
-        status.setText(p.getString("rpcStatus",Monitor.running?"Starting":"Stopped"));access.setText(Monitor.allowed(MainActivity.this)?"Usage access granted":"Usage access required");toggle.setText(Monitor.running?"Stop monitoring":"Start monitoring");h.postDelayed(this,1000);
-    }};
-    @Override protected void onDestroy(){h.removeCallbacksAndMessages(null);super.onDestroy();}
+
+    private void show(TextView view, String text) {
+        view.setText(text);
+        view.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private LinearLayout column() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
+
+    private LinearLayout row() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setGravity(Gravity.CENTER_VERTICAL);
+        return layout;
+    }
+
+    private TextView text(String value, int size, int color, boolean bold) {
+        TextView text = new TextView(this);
+        text.setText(value);
+        text.setTextSize(size);
+        text.setTextColor(color);
+        if (bold) text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        return text;
+    }
+
+    private ImageView icon(String name, int color) {
+        ImageView view = new ImageView(this);
+        view.setImageDrawable(new RpcMark(name, color));
+        view.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        return view;
+    }
+
+    private GradientDrawable shape(int color, int radius, int stroke) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(radius));
+        if (stroke != 0) drawable.setStroke(dp(1), stroke);
+        return drawable;
+    }
+
+    private RippleDrawable ripple(int color, int radius, int stroke) {
+        return new RippleDrawable(ColorStateList.valueOf(0x32ffffff), shape(color, radius, stroke), null);
+    }
+
+    private void line(LinearLayout layout) {
+        View divider = new View(this);
+        divider.setBackgroundColor(BORDER);
+        layout.addView(divider, lp(-1, 1));
+    }
+
+    private void gap(LinearLayout layout, int height) { layout.addView(new View(this), lp(1, height)); }
+
+    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+
+    private LinearLayout.LayoutParams lp(int width, int height) {
+        return new LinearLayout.LayoutParams(width < 0 ? width : dp(width), height < 0 ? height : dp(height));
+    }
+
+    private int index(int[] values, int value) {
+        for (int i = 0; i < values.length; i++) if (values[i] == value) return i;
+        return 0;
+    }
+
+    private void toast(String value) { Toast.makeText(this, value, Toast.LENGTH_SHORT).show(); }
+
+    @Override public void onBackPressed() {
+        if (screen != ACTIVITY) {
+            screen = ACTIVITY;
+            render();
+        } else super.onBackPressed();
+    }
 }

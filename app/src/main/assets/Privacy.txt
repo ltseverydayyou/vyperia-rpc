@@ -1,6 +1,6 @@
 # Vyperia RPC privacy policy
 
-Effective November 17, 2026
+Updated November 21, 2026
 
 Vyperia RPC is an independently developed Android app maintained by the Vyperia project (ltseverydayyou). It shares activity chosen by the user through Discord. It is not operated by Discord.
 
@@ -8,13 +8,14 @@ Vyperia RPC is an independently developed Android app maintained by the Vyperia 
 
 - Android Usage Access lets the app read activity lifecycle events (including package and activity names and timestamps) to detect games and apps. Installed app information is used for the selection list, labels and icon preview. These are processed on-device. The app does not upload the installed-app list or usage history to the maintainer.
 - App preferences, selected/excluded packages, current activity, icon URL cache and consent choices are stored locally. The app sends the selected activity name or details, status, timestamps and configured images to Discord when monitoring is enabled. Visibility is governed by Discord's settings.
-- Standalone mode uses Discord's official OAuth2 authorization and SDK. Access and refresh tokens are held in process memory, not sent to the maintainer or persisted by Vyperia RPC. The app uses the authorized presence session to publish or clear activity and optionally set the online status selected by the user. The app does not read messages, retrieve friends lists, request a user password or use a bot token. Discord's SDK and service process information under Discord's own policies.
-- Automatic installed-icon sharing is optional and disabled by default. With explicit consent, only the rendered PNG of the selected app is uploaded to Litterbox (Catbox); the image is publicly reachable by URL for up to 72 hours. The host receives ordinary connection information such as IP address. The app does not send the package name, APK or OAuth credentials to the image host. Disable future uploads in Activity Customization. Only share icons you have permission to share. Custom image URLs are sent to Discord if selected.
+- Standalone mode uses Discord OAuth2 and the official Social SDK. Access tokens are held in memory. When Remember this Discord link is enabled, the refresh token is encrypted on the phone using Android Keystore. Disconnecting the account deletes the app's local credential. Vyperia RPC uses the SDK session for presence and optional online status. It does not read messages or friends lists, ask for a password, or use a bot token.
+- Phone name, model, Android version, and battery values are displayed to Discord viewers only when included in the configured activity. Manual activity can run without Usage Access.
+- Automatic installed-icon sharing is optional and disabled by default. With explicit consent, only the rendered PNG of the selected app is uploaded to Litterbox (Catbox); the image is publicly reachable by URL for up to 72 hours. The host receives ordinary connection information such as IP address. The app does not send the package name, APK or OAuth credentials to the image host. Disable future uploads in Connection. Only share icons you have permission to share. Custom image URLs are sent to Discord if selected.
 - Vyperia RPC has no maintainer-operated account backend, advertising or analytics service. Discord and the optional image host process network requests independently.
 
 ## Choice, retention and deletion
 
-Stop monitoring or use Clear Discord activity & stop to stop activity updates. In standalone mode, Forget linked session discards the app's in-memory authorization; you can revoke Vyperia's authorization under Discord's Authorized Apps settings. Android's app storage settings let you delete preferences and cached URLs by clearing app data. Previously uploaded images expire at the image host; disabling uploads does not immediately delete already published files. Discord may retain information according to its own policy.
+Stop monitoring or use Clear Discord activity & stop to stop activity updates. In standalone mode, Disconnect account discards the app's saved authorization; you can revoke Vyperia's authorization under Discord's Authorized Apps settings. Android's app storage settings let you delete preferences and cached URLs by clearing app data. Previously uploaded images expire at the image host; disabling uploads does not immediately delete already published files. Discord may retain information according to its own policy.
 
 Do not use Discord integrations if you are below Discord's minimum age for your jurisdiction (at least 13). Only enable status changes or app sharing that you intend other Discord users to see.
 

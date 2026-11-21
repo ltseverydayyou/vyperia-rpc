@@ -14,9 +14,13 @@ if [[ ! -s "$cache/r8.jar" ]]; then
   if [[ -s "$HOME/.cache/vyperia-optimizer/r8.jar" ]]; then cp "$HOME/.cache/vyperia-optimizer/r8.jar" "$cache/r8.jar"; else curl -fsSL https://dl.google.com/dl/android/maven2/com/android/tools/r8/8.13.19/r8-8.13.19.jar -o "$cache/r8.jar"; fi
 fi
 src="$repo/app/src/main"
+code=$(sed -nE 's/^[[:space:]]*versionCode ([0-9]+).*$/\1/p' "$repo/app/build.gradle")
+version=$(sed -nE "s/^[[:space:]]*versionName '([^']+)'.*$/\1/p" "$repo/app/build.gradle")
+[[ -n "$code" && -n "$version" ]]
+
 mkdir -p "$tmp/gen" "$tmp/classes" "$tmp/dex"
 aapt2 compile --dir "$src/res" -o "$tmp/res.zip"
-aapt2 link -I "$cache/android.jar" --manifest "$src/AndroidManifest.xml" -A "$src/assets" --min-sdk-version 29 --target-sdk-version 36 --version-code 7 --version-name 1.0.1 --java "$tmp/gen" -o "$tmp/base.apk" "$tmp/res.zip"
+aapt2 link -I "$cache/android.jar" --manifest "$src/AndroidManifest.xml" -A "$src/assets" --min-sdk-version 29 --target-sdk-version 36 --version-code "$code" --version-name "$version" --java "$tmp/gen" -o "$tmp/base.apk" "$tmp/res.zip"
 mapfile -d '' -t files < <(find "$src/java" "$tmp/gen" -name '*.java' -print0)
 javac --release 17 -encoding UTF-8 -cp "$cache/android.jar" -d "$tmp/classes" "${files[@]}"
 jar cf "$tmp/classes.jar" -C "$tmp/classes" .

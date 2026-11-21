@@ -33,5 +33,11 @@ public final class ActivityTrackerTest {
         eq("startup clears old lifecycle",t.select("other",8000,30000,eligible),"");
         t.event("game","Main",2,9000);
         eq("paused activity found during startup scan",t.select("",9000,0,eligible),"game");
+        t.event("game","Main",24,9500);
+        eq("destroyed activity can clear",t.select("game",9500,0,eligible),"");
+        t.event("game","Main",1,10000);
+        t.event("game",null,23,11000);
+        t.event("game","Main",23,35000);
+        eq("duplicate stops do not extend grace",t.select("game",41000,30000,eligible),"");
     }
 }

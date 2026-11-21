@@ -7,7 +7,6 @@ import java.util.UUID;
 
 final class LocalRpc implements RpcTransport {
     static final String PREFIX="com.discord.socialsdk.rpc.";
-    interface Events { void status(String status); void ready(); void result(boolean clearing,boolean ok); }
     private final Context ctx;
     private final Handler main;
     private final Events events;
@@ -16,15 +15,14 @@ final class LocalRpc implements RpcTransport {
     private int epoch;
     private boolean ready;
     private String pending;
-    private boolean pendingClear;
-    private long id;
+
     LocalRpc(Context ctx, Handler main, Events events) {
         this.ctx=ctx; this.main=main; this.events=events;
     }
     public boolean active(){return ready && conn!=null && conn.isBinderAlive();}
     public boolean connecting(){return link!=null;}
     public void connect(long appId) {
-        close(); id=appId;
+        close();
         final int gen=++epoch;
         final Binder callback=new Binder(){
             @Override protected boolean onTransact(int code,Parcel data,Parcel reply,int flags) throws RemoteException {
@@ -71,25 +69,34 @@ final class LocalRpc implements RpcTransport {
             else if("ERROR".equals(evt)){
                 JSONObject data=obj.optJSONObject("data");
                 events.status("Discord rejected RPC: "+(data==null?"unknown error":data.optString("message","unknown error")));
-                if(pending!=null&&pending.equals(obj.optString("nonce"))){pending=null;events.result(pendingClear,false);}
+                if(pending!=null&&pending.equals(obj.optString("nonce"))){pending=null;events.result(Receipt.ERROR);}
             }else if("SET_ACTIVITY".equals(obj.optString("cmd")) && obj.optString("nonce").equals(pending)){
-                pending=null;events.status(pendingClear?"Presence clear acknowledged by Discord":"Presence acknowledged by Discord");events.result(pendingClear,true);
+                pending=null;events.result(Receipt.ACK);
             }
         }catch(Exception e){events.status("Unrecognized Discord RPC response");}
     }
-    public boolean set(String name,String details,String state,long start,String image){
-        if(!active())return false;
-        try{
-            JSONObject act=null;
-            if(name!=null){
-                act=new JSONObject().put("type",0).put("name",name).put("details",details).put("state",state).put("timestamps",new JSONObject().put("start",start));
-                if(image!=null&&!image.isEmpty())act.put("assets",new JSONObject().put("large_image",image).put("large_text",name));
+    public boolean set(Presence data) {
+        if (!active() || pending != null) return false;
+        try {
+            JSONObject activity = null;
+            if (data != null) {
+                activity = new JSONObject().put("type", data.type()).put("name", data.name());
+                if (!data.details().isEmpty()) activity.put("details", data.details());
+                if (!data.state().isEmpty()) activity.put("state", data.state());
+                if (data.start() > 0) activity.put("timestamps", new JSONObject().put("start", data.start()));
+                if (!data.image().isEmpty()) activity.put("assets", new JSONObject()
+                    .put("large_image", data.image()).put("large_text", data.name()));
             }
-            pending=UUID.randomUUID().toString();pendingClear=name==null;
-            JSONObject frame=new JSONObject().put("cmd","SET_ACTIVITY").put("nonce",pending)
-                .put("args",new JSONObject().put("pid",android.os.Process.myPid()).put("activity",act==null?JSONObject.NULL:act));
-            send(1,frame.toString());return true;
-        }catch(Exception e){close();events.status("RPC send failed: "+e.getMessage());return false;}
+            pending = UUID.randomUUID().toString();
+            JSONObject frame = new JSONObject().put("cmd", "SET_ACTIVITY").put("nonce", pending)
+                .put("args", new JSONObject().put("pid", android.os.Process.myPid()).put("activity", activity == null ? JSONObject.NULL : activity));
+            send(1, frame.toString());
+            return true;
+        } catch (Exception e) {
+            close();
+            events.status("Discord could not accept the request");
+            return false;
+        }
     }
     private void send(int code,String frame) throws RemoteException{
         Parcel d=Parcel.obtain(),r=Parcel.obtain();

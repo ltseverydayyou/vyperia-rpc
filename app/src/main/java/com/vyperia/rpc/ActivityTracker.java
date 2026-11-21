@@ -4,7 +4,7 @@ import java.util.*;
 import java.util.function.Predicate;
 
 final class ActivityTracker {
-    static final int RESUMED=1, PAUSED=2, STOPPED=23, SHUTDOWN=26, STARTUP=27;
+    static final int RESUMED=1, PAUSED=2, STOPPED=23, DESTROYED=24, SHUTDOWN=26, STARTUP=27;
     private static final class App {
         final Map<String,Long> visible=new HashMap<>();
         long resumed, stopped;
@@ -14,7 +14,7 @@ final class ActivityTracker {
     void event(String pkg,String cls,int type,long time){
         if(type==SHUTDOWN||type==STARTUP){reset();return;}
         if(pkg==null||pkg.isEmpty())return;
-        if(type!=RESUMED&&type!=PAUSED&&type!=STOPPED)return;
+        if(type!=RESUMED&&type!=PAUSED&&type!=STOPPED&&type!=DESTROYED)return;
         String key=cls==null?"":cls;
         App a=apps.get(pkg);
         if(type==RESUMED){
@@ -26,8 +26,10 @@ final class ActivityTracker {
             if(a.resumed==0)a.resumed=time;
             a.stopped=0;
         }else if(a!=null){
-            a.visible.remove(key);
-            if(a.visible.isEmpty())a.stopped=time;
+            boolean visible = !a.visible.isEmpty();
+            if (cls == null) a.visible.clear();
+            else a.visible.remove(key);
+            if (visible && a.visible.isEmpty()) a.stopped=time;
         }
     }
     String select(String current,long now,long grace,Predicate<String> eligible){

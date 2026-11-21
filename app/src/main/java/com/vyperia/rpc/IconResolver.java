@@ -1,79 +1,144 @@
 package com.vyperia.rpc;
 
-import android.content.*;
-import android.content.pm.*;
-import android.graphics.*;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
-import java.io.*;
-import java.net.*;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.*;
-import java.util.concurrent.*;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 final class IconResolver {
-    private static final long TTL=68L*60*60*1000, MISS=10L*60*1000;
+    private static final long TTL = 68L * 60 * 60 * 1000, MISS = 10L * 60 * 1000;
     private final Context ctx;
-    private final SharedPreferences cache;
-    private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private final Set<String> pending=new HashSet<>();
+    private final SharedPreferences cache, prefs;
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final Set<String> pending = new HashSet<>();
     private volatile boolean closed;
-    IconResolver(Context ctx,SharedPreferences cache){this.ctx=ctx;this.cache=cache;}
-    String get(String pkg,Runnable changed){
-        if(pkg.isEmpty()||closed)return "";
-        long version;
-        try{version=ctx.getPackageManager().getPackageInfo(pkg,0).lastUpdateTime;}catch(Exception e){return "";}
-        String key="installed:"+pkg+":"+version;
-        String url=cache.getString(key,"");
-        long age=System.currentTimeMillis()-cache.getLong(key+".time",0);
-        if(age>=0&&age<(url.isEmpty()?MISS:TTL))return url;
-        synchronized(pending){if(!pending.add(key))return url;}
-        worker.execute(()->{
-            String found="";
-            try{
-                byte[] png=render(pkg);
-                if(!closed&&ctx.getSharedPreferences(Monitor.PREF,Context.MODE_PRIVATE).getBoolean("iconUploadConsent",false)
-                    &&"auto".equals(ctx.getSharedPreferences(Monitor.PREF,Context.MODE_PRIVATE).getString("iconMode","default")))found=upload(png);
-            }catch(Exception ignored){}
-            if(!closed)cache.edit().putString(key,found).putLong(key+".time",System.currentTimeMillis()).apply();
-            synchronized(pending){pending.remove(key);}
-            if(!closed)changed.run();
-        });
-        return "";
+    record Image(String reference, String status) {}
+
+    IconResolver(Context ctx, SharedPreferences prefs) {
+        this.ctx = ctx;
+        this.prefs = prefs;
+        cache = ctx.getSharedPreferences("icon_cache", Context.MODE_PRIVATE);
     }
-    private byte[] render(String pkg)throws Exception{
-        Drawable d=ctx.getPackageManager().getApplicationIcon(pkg);
-        Bitmap bmp=Bitmap.createBitmap(256,256,Bitmap.Config.ARGB_8888);
-        try{
-            d.setBounds(0,0,256,256);d.draw(new Canvas(bmp));
-            ByteArrayOutputStream out=new ByteArrayOutputStream();
-            if(!bmp.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException("PNG encoding failed");
-            return out.toByteArray();
-        }finally{bmp.recycle();}
-    }
-    private String upload(byte[] png)throws Exception{
-        String boundary="Vyperia"+UUID.randomUUID().toString().replace("-","");
-        HttpURLConnection c=(HttpURLConnection)new URL("https://litterbox.catbox.moe/resources/internals/api.php").openConnection();
-        c.setConnectTimeout(10000);c.setReadTimeout(15000);c.setInstanceFollowRedirects(false);
-        c.setRequestMethod("POST");c.setDoOutput(true);
-        c.setRequestProperty("Content-Type","multipart/form-data; boundary="+boundary);
-        c.setRequestProperty("User-Agent","VyperiaRPC/1.0");
-        try{
-            ByteArrayOutputStream body=new ByteArrayOutputStream();
-            String pre="--"+boundary+"\r\nContent-Disposition: form-data; name=\"reqtype\"\r\n\r\nfileupload\r\n--"+boundary+"\r\nContent-Disposition: form-data; name=\"time\"\r\n\r\n72h\r\n--"+boundary+"\r\nContent-Disposition: form-data; name=\"fileToUpload\"; filename=\"icon.png\"\r\nContent-Type: image/png\r\n\r\n";
-            body.write(pre.getBytes(StandardCharsets.UTF_8));body.write(png);body.write(("\r\n--"+boundary+"--\r\n").getBytes(StandardCharsets.UTF_8));
-            c.setFixedLengthStreamingMode(body.size());
-            try(OutputStream out=c.getOutputStream()){body.writeTo(out);}
-            if(c.getResponseCode()!=200)return "";
-            try(InputStream in=c.getInputStream()){
-                byte[] buf=new byte[512];int n;ByteArrayOutputStream response=new ByteArrayOutputStream();
-                while((n=in.read(buf))!=-1&&response.size()<1024)response.write(buf,0,n);
-                String url=new String(response.toByteArray(),StandardCharsets.UTF_8).trim();Uri u=Uri.parse(url);
-                if("https".equals(u.getScheme())&&"litter.catbox.moe".equals(u.getHost())&&url.length()<=300)return url;
+
+    Image resolve(String pkg, boolean connected, Runnable changed) {
+        String mode = RpcPrefs.iconMode(prefs, pkg);
+        if (mode.equals(RpcPrefs.CUSTOM)) {
+            String ref = RpcPrefs.iconReference(prefs, pkg);
+            if (ref.isEmpty()) return new Image("", "Discord icon · configure a custom image");
+            return new Image(ref, ref.startsWith("https://") ? "Hosted image" : "Discord asset · " + ref);
+        }
+        if (!mode.equals(RpcPrefs.INSTALLED)) return new Image("", "Discord application icon");
+        if (pkg.isEmpty()) return new Image("", "Discord icon · choose an app for an installed icon");
+        if (!prefs.getBoolean("iconUploadConsent", false)) return new Image("", "Discord icon · icon hosting is off");
+        if (closed) return new Image("", "Discord application icon");
+
+        String key;
+        try {
+            long version = ctx.getPackageManager().getPackageInfo(pkg, 0).lastUpdateTime;
+            key = "installed:" + pkg + ":" + version;
+        } catch (Exception e) {
+            return new Image("", "Discord icon · app is unavailable");
+        }
+        String stored = cache.getString(key, "");
+        long age = System.currentTimeMillis() - cache.getLong(key + ".time", 0);
+        if (age >= 0 && age < (stored.isEmpty() ? MISS : TTL)) {
+            return stored.isEmpty() ? new Image("", "Discord icon · hosting failed, will retry")
+                : new Image(stored, "Installed icon · public URL ready");
+        }
+        if (!connected) return new Image("", "Installed icon will upload when connected");
+        synchronized (pending) { if (!pending.add(key)) return new Image("", "Preparing installed icon…"); }
+        worker.execute(() -> {
+            String ready = "";
+            try {
+                if (!closed && prefs.getBoolean("iconUploadConsent", false)
+                    && RpcPrefs.iconMode(prefs, pkg).equals(RpcPrefs.INSTALLED)) {
+                    byte[] png = render(ctx, pkg);
+                    if (!closed && prefs.getBoolean("iconUploadConsent", false)) ready = upload(png);
+                }
+            } catch (Exception ignored) {}
+            synchronized (pending) { pending.remove(key); }
+            if (!closed) {
+                cache.edit().putString(key, ready).putLong(key + ".time", System.currentTimeMillis()).apply();
+                changed.run();
             }
-        }finally{c.disconnect();}
-        return "";
+        });
+        return new Image("", "Preparing installed icon…");
     }
-    void close(){closed=true;worker.shutdownNow();}
+
+    static byte[] render(Context ctx, String pkg) throws Exception {
+        Drawable icon = ctx.getPackageManager().getApplicationIcon(pkg);
+        Bitmap bitmap = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888);
+        try {
+            int width = icon.getIntrinsicWidth(), height = icon.getIntrinsicHeight();
+            double scale = 256.0 / Math.max(1, Math.max(width, height));
+            int w = width < 1 || height < 1 ? 256 : (int) Math.round(width * scale);
+            int h = width < 1 || height < 1 ? 256 : (int) Math.round(height * scale);
+            icon.setBounds((256 - w) / 2, (256 - h) / 2, (256 + w) / 2, (256 + h) / 2);
+            icon.draw(new Canvas(bitmap));
+            ByteArrayOutputStream png = new ByteArrayOutputStream();
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, png)) throw new IOException("PNG encoding failed");
+            return png.toByteArray();
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    private String upload(byte[] png) throws Exception {
+        String boundary = "Vyperia" + UUID.randomUUID().toString().replace("-", "");
+        HttpURLConnection conn = (HttpURLConnection) new URL("https://litterbox.catbox.moe/resources/internals/api.php").openConnection();
+        conn.setConnectTimeout(9000);
+        conn.setReadTimeout(12000);
+        conn.setInstanceFollowRedirects(false);
+        conn.setRequestMethod("POST");
+        conn.setDoOutput(true);
+        conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+        conn.setRequestProperty("User-Agent", "VyperiaRPC/1.1");
+        try {
+            String header = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"reqtype\"\r\n\r\nfileupload\r\n--"
+                + boundary + "\r\nContent-Disposition: form-data; name=\"time\"\r\n\r\n72h\r\n--" + boundary
+                + "\r\nContent-Disposition: form-data; name=\"fileToUpload\"; filename=\"icon.png\"\r\nContent-Type: image/png\r\n\r\n";
+            byte[] prefix = header.getBytes(StandardCharsets.UTF_8);
+            byte[] suffix = ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
+            conn.setFixedLengthStreamingMode(prefix.length + png.length + suffix.length);
+            try (OutputStream out = conn.getOutputStream()) {
+                out.write(prefix);
+                out.write(png);
+                out.write(suffix);
+            }
+            if (conn.getResponseCode() != 200) return "";
+            try (InputStream input = conn.getInputStream()) {
+                byte[] buf = new byte[1024];
+                int size = 0;
+                while (size < buf.length) {
+                    int count = input.read(buf, size, buf.length - size);
+                    if (count < 0) break;
+                    size += count;
+                }
+                String url = new String(buf, 0, size, StandardCharsets.UTF_8).trim();
+                return !RpcPrefs.safeImage(url).isEmpty() && "litter.catbox.moe".equals(Uri.parse(url).getHost()) ? url : "";
+            }
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    void close() {
+        closed = true;
+        worker.shutdownNow();
+    }
 }

@@ -1,0 +1,12 @@
+<resources>
+    <style name="Theme.VyperiaRpc" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#10131c</item>
+        <item name="android:colorBackground">#10131c</item>
+        <item name="android:colorBackgroundFloating">#1c2130</item>
+        <item name="android:colorAccent">#b4baff</item>
+        <item name="android:textColorPrimary">#eef2ff</item>
+        <item name="android:textColorSecondary">#aab5cd</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>
