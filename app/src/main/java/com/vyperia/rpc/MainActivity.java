@@ -404,7 +404,19 @@ public final class MainActivity extends Activity {
         toggle(privacy, "Host installed icons for Discord", prefs.getBoolean("iconUploadConsent", false), on -> {
             if (on) allowIcons(this::render, this::render);
             else {
-                prefs.edit().putBoolean("iconUploadConsent", false).apply();
+                prefs.edit().putBoolean("iconUploadConsent", false).putBoolean("iconAltConsent", false).apply();
+                render();
+            }
+        });
+        toggle(privacy, "Use alternative icon host (TempFile)", prefs.getBoolean("iconAltConsent", false), on -> {
+            if (on) new AlertDialog.Builder(this).setTitle("Use TempFile for installed icons?")
+                .setMessage("TempFile receives only the selected app’s PNG and normal connection information. The public image expires after 48 hours. Litterbox remains a fallback.")
+                .setPositiveButton("Enable", (d, i) -> {
+                    prefs.edit().putBoolean("iconUploadConsent", true).putBoolean("iconAltConsent", true).apply();
+                    render();
+                }).setNegativeButton("Cancel", (d, i) -> render()).setOnCancelListener(d -> render()).show();
+            else {
+                prefs.edit().putBoolean("iconAltConsent", false).apply();
                 render();
             }
         });
@@ -614,9 +626,9 @@ public final class MainActivity extends Activity {
 
     private void allowIcons(Runnable allow, Runnable cancel) {
         new AlertDialog.Builder(this).setTitle("Use installed icons on Discord?")
-            .setMessage("Vyperia can send the selected app’s 256 px PNG to Litterbox so Discord can load it. The image is public to anyone with the link for up to 72 hours.")
+            .setMessage("Vyperia can send the selected app’s 256 px PNG to TempFile (48 hours) or Litterbox (72 hours) so Discord can load it. The image is public to anyone with the link.")
             .setPositiveButton("Enable icon hosting", (d, i) -> {
-                prefs.edit().putBoolean("iconUploadConsent", true).apply();
+                prefs.edit().putBoolean("iconUploadConsent", true).putBoolean("iconAltConsent", true).apply();
                 allow.run();
             }).setNegativeButton("Cancel", (d, i) -> cancel.run()).setOnCancelListener(d -> cancel.run()).show();
     }

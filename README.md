@@ -14,7 +14,7 @@ The Activity screen distinguishes a connected session, an activity waiting for a
 
 - Pick Playing, Listening, Watching, or Competing. Set the details and state separately or leave a line empty. Use **Insert field** for the app name, phone name, model, Android version, API level, or battery. The preview shows the result.
 - Choose the Discord application icon, a Discord asset key, an HTTPS image, or the actual Android icon. Every tracked app can override the default. Use **Export installed icon** to save a PNG for your own image host or Discord application assets.
-- Installed icon hosting is optional. With permission, the app sends a 256 px PNG to Litterbox for a public URL valid for up to 72 hours. The status shows when the icon is ready or when the Discord application icon is used instead. An asset key and an HTTPS URL work without uploads.
+- Installed icon hosting is optional. With permission, the app sends a 256 px PNG to TempFile (48 hours) or Litterbox (72 hours). Existing users can enable TempFile in Connection > Sharing and privacy. Returned image URLs are validated before publication. The status shows when the icon is ready or when the Discord application icon is used instead. An asset key and an HTTPS URL work without uploads.
 - Enable or hide the elapsed timer, reset it, or pause activity while the phone is locked. The app preserves the current game during floating-window focus changes and respects your background grace period.
 - **Remember this Discord link** encrypts the refresh token with Android Keystore. Disconnect account removes the local link. Reconnect activity opens a new presence session. The optional online-status setting applies while the account session is connected.
 

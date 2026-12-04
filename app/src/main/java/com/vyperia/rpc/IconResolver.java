@@ -6,6 +6,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
+import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -21,7 +22,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 final class IconResolver {
-    private static final long TTL = 68L * 60 * 60 * 1000, MISS = 10L * 60 * 1000;
+    private static final long HOUR = 60L * 60 * 1000, MISS = 10L * 60 * 1000;
     private final Context ctx;
     private final SharedPreferences cache, prefs;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -50,34 +51,63 @@ final class IconResolver {
         String key;
         try {
             long version = ctx.getPackageManager().getPackageInfo(pkg, 0).lastUpdateTime;
-            key = "installed:" + pkg + ":" + version;
+            key = "installed:v2:" + pkg + ":" + version + ":" + prefs.getBoolean("iconAltConsent", false);
         } catch (Exception e) {
             return new Image("", "Discord icon · app is unavailable");
         }
         String stored = cache.getString(key, "");
-        long age = System.currentTimeMillis() - cache.getLong(key + ".time", 0);
-        if (age >= 0 && age < (stored.isEmpty() ? MISS : TTL)) {
-            return stored.isEmpty() ? new Image("", "Discord icon · hosting failed, will retry")
-                : new Image(stored, "Installed icon · public URL ready");
+        long now = System.currentTimeMillis();
+        long age = now - cache.getLong(key + ".time", 0);
+        long life = stored.startsWith("https://tempfile.org/") ? 48 * HOUR : 72 * HOUR;
+        boolean usable = !stored.isEmpty() && age >= 0 && age < life;
+        if (usable && age < life - 4 * HOUR) return new Image(stored, "Installed icon · public URL ready");
+        long retry = cache.getLong(key + ".retry", 0);
+        if (retry > now && retry - now <= MISS) return usable
+            ? new Image(stored, "Installed icon · renewal pending")
+            : new Image("", "Icon hosting failed · " + cache.getString(key + ".error", "will retry"));
+        if (!connected) return usable ? new Image(stored, "Installed icon · cached")
+            : new Image("", "Installed icon will upload when connected");
+        synchronized (pending) {
+            if (!pending.add(key)) return new Image(usable ? stored : "", "Preparing installed icon…");
         }
-        if (!connected) return new Image("", "Installed icon will upload when connected");
-        synchronized (pending) { if (!pending.add(key)) return new Image("", "Preparing installed icon…"); }
         worker.execute(() -> {
-            String ready = "";
+            String ready = "", error = "";
             try {
-                if (!closed && prefs.getBoolean("iconUploadConsent", false)
-                    && RpcPrefs.iconMode(prefs, pkg).equals(RpcPrefs.INSTALLED)) {
+                if (allowed(pkg)) {
                     byte[] png = render(ctx, pkg);
-                    if (!closed && prefs.getBoolean("iconUploadConsent", false)) ready = upload(png);
+                    if (allowed(pkg)) {
+                        if (prefs.getBoolean("iconAltConsent", false)) {
+                            try { ready = upload(png, true); }
+                            catch (Exception e) { error = failure(e); }
+                        }
+                        if (ready.isEmpty() && allowed(pkg)) {
+                            try { ready = upload(png, false); }
+                            catch (Exception e) { error = error.isEmpty() ? failure(e) : error + "; " + failure(e); }
+                        }
+                    }
                 }
-            } catch (Exception ignored) {}
-            synchronized (pending) { pending.remove(key); }
-            if (!closed) {
-                cache.edit().putString(key, ready).putLong(key + ".time", System.currentTimeMillis()).apply();
-                changed.run();
+            } catch (Exception e) { error = failure(e); }
+            if (!closed && allowed(pkg)) {
+                SharedPreferences.Editor edit = cache.edit();
+                if (!ready.isEmpty()) edit.putString(key, ready).putLong(key + ".time", System.currentTimeMillis())
+                    .remove(key + ".retry").remove(key + ".error");
+                else edit.putLong(key + ".retry", System.currentTimeMillis() + MISS)
+                    .putString(key + ".error", error.isEmpty() ? "will retry" : error);
+                edit.apply();
             }
+            synchronized (pending) { pending.remove(key); }
+            if (!closed) changed.run();
         });
-        return new Image("", "Preparing installed icon…");
+        return new Image(usable ? stored : "", "Preparing installed icon…");
+    }
+
+    private boolean allowed(String pkg) {
+        return !closed && prefs.getBoolean("iconUploadConsent", false)
+            && RpcPrefs.iconMode(prefs, pkg).equals(RpcPrefs.INSTALLED);
+    }
+
+    private static String failure(Exception e) {
+        return e instanceof IOException && e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
     }
 
     static byte[] render(Context ctx, String pkg) throws Exception {
@@ -98,20 +128,27 @@ final class IconResolver {
         }
     }
 
-    private String upload(byte[] png) throws Exception {
+    private String upload(byte[] png, boolean alternate) throws Exception {
+        String host = alternate ? "TempFile" : "Litterbox";
         String boundary = "Vyperia" + UUID.randomUUID().toString().replace("-", "");
-        HttpURLConnection conn = (HttpURLConnection) new URL("https://litterbox.catbox.moe/resources/internals/api.php").openConnection();
+        String endpoint = alternate ? "https://tempfile.org/api/upload/local"
+            : "https://litterbox.catbox.moe/resources/internals/api.php";
+        HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
         conn.setConnectTimeout(9000);
         conn.setReadTimeout(12000);
         conn.setInstanceFollowRedirects(false);
         conn.setRequestMethod("POST");
         conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
-        conn.setRequestProperty("User-Agent", "VyperiaRPC/1.1");
+        conn.setRequestProperty("User-Agent", "VyperiaRPC/1.1.1");
+        String url;
         try {
-            String header = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"reqtype\"\r\n\r\nfileupload\r\n--"
-                + boundary + "\r\nContent-Disposition: form-data; name=\"time\"\r\n\r\n72h\r\n--" + boundary
-                + "\r\nContent-Disposition: form-data; name=\"fileToUpload\"; filename=\"icon.png\"\r\nContent-Type: image/png\r\n\r\n";
+            String header = alternate
+                ? "--" + boundary + "\r\nContent-Disposition: form-data; name=\"expiryHours\"\r\n\r\n48\r\n--" + boundary
+                : "--" + boundary + "\r\nContent-Disposition: form-data; name=\"reqtype\"\r\n\r\nfileupload\r\n--"
+                    + boundary + "\r\nContent-Disposition: form-data; name=\"time\"\r\n\r\n72h\r\n--" + boundary;
+            header += "\r\nContent-Disposition: form-data; name=\"" + (alternate ? "files" : "fileToUpload")
+                + "\"; filename=\"icon.png\"\r\nContent-Type: image/png\r\n\r\n";
             byte[] prefix = header.getBytes(StandardCharsets.UTF_8);
             byte[] suffix = ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
             conn.setFixedLengthStreamingMode(prefix.length + png.length + suffix.length);
@@ -120,17 +157,57 @@ final class IconResolver {
                 out.write(png);
                 out.write(suffix);
             }
-            if (conn.getResponseCode() != 200) return "";
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) throw new IOException(host + " HTTP " + code);
             try (InputStream input = conn.getInputStream()) {
+                ByteArrayOutputStream body = new ByteArrayOutputStream();
                 byte[] buf = new byte[1024];
+                int count;
+                while ((count = input.read(buf)) != -1) {
+                    if (body.size() + count > 16384) throw new IOException(host + " invalid response");
+                    body.write(buf, 0, count);
+                }
+                String response = body.toString("UTF-8").trim();
+                if (alternate) {
+                    JSONObject json = new JSONObject(response);
+                    if (!json.optBoolean("success")) throw new IOException(host + " upload failed");
+                    String id = json.getJSONArray("files").getJSONObject(0).getString("id");
+                    if (!id.matches("[A-Za-z0-9]{11}")) throw new IOException(host + " invalid image ID");
+                    url = "https://tempfile.org/" + id + "/preview";
+                } else {
+                    url = RpcPrefs.safeImage(response);
+                    if (url.isEmpty() || !"litter.catbox.moe".equals(Uri.parse(url).getHost()))
+                        throw new IOException(host + " invalid image URL");
+                }
+            }
+        } finally {
+            conn.disconnect();
+        }
+        verify(url, host);
+        return url;
+    }
+
+    private static void verify(String url, String host) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        conn.setConnectTimeout(9000);
+        conn.setReadTimeout(12000);
+        conn.setInstanceFollowRedirects(false);
+        try {
+            int code = conn.getResponseCode();
+            if (code != 200) throw new IOException(host + " image HTTP " + code);
+            String type = conn.getContentType();
+            if (type == null || !type.toLowerCase(java.util.Locale.ROOT).startsWith("image/"))
+                throw new IOException(host + " did not return an image");
+            try (InputStream in = conn.getInputStream()) {
+                byte[] magic = new byte[8];
                 int size = 0;
-                while (size < buf.length) {
-                    int count = input.read(buf, size, buf.length - size);
+                while (size < magic.length) {
+                    int count = in.read(magic, size, magic.length - size);
                     if (count < 0) break;
                     size += count;
                 }
-                String url = new String(buf, 0, size, StandardCharsets.UTF_8).trim();
-                return !RpcPrefs.safeImage(url).isEmpty() && "litter.catbox.moe".equals(Uri.parse(url).getHost()) ? url : "";
+                if (size != 8 || !java.util.Arrays.equals(magic, new byte[]{(byte)137,80,78,71,13,10,26,10}))
+                    throw new IOException(host + " invalid PNG");
             }
         } finally {
             conn.disconnect();
