@@ -1,0 +1,1 @@
+<resources><string name="tiktok_detail_access">Optional TikTok feed creator, caption and sound metadata. Only reads the current visible video feed while detailed activity or local preview is enabled. Never reads messages or stores watch history.</string></resources>

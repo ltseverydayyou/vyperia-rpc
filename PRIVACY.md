@@ -1,6 +1,6 @@
 # Vyperia RPC privacy policy
 
-Updated November 21, 2026
+Updated December 22, 2026
 
 Vyperia RPC is an independently developed Android app maintained by the Vyperia project (ltseverydayyou). It shares activity chosen by the user through Discord. It is not operated by Discord.
 
@@ -24,3 +24,5 @@ Do not use Discord integrations if you are below Discord's minimum age for your 
 For privacy requests or questions, contact the maintainer through a confidential issue in the [Vyperia RPC project](https://github.com/ltseverydayyou/vyperia-rpc/issues/new). Do not include passwords, tokens or other secrets in an issue. The maintainer does not have access to users' locally stored settings or OAuth sessions. You may exercise applicable privacy rights by contacting the maintainer, or Discord or the image host for their own processing.
 
 Third-party policies: [Discord Privacy Policy](https://discord.com/privacy), [Discord Terms of Service](https://discord.com/terms), [Litterbox](https://litterbox.catbox.moe/) [Catbox](https://catbox.moe/) and [TempFile](https://tempfile.org/privacy).
+
+Optional detailed activity: Roblox game detection uses root only after this option is enabled and root is granted by the device owner. The root command filters Roblox process logs to numeric game/universe IDs and join/leave timestamps; account cookies, raw logs, and login credentials are not read or transferred. Public game metadata is fetched from official Roblox services. TikTok details use an optional Accessibility service scoped to supported TikTok packages and known visible video-feed fields; messages, search history, passwords, and input are not collected. Android media details use optional notification access solely for active MediaSession title, creator and public artwork URI; notification text is not read. Detailed activity and artwork sharing are separate opt-ins. Detection runs while relevant app activity is tracked or the user explicitly enables local preview; the current preview and presence are used on-device, with no viewing history retained or sent to Vyperia. Only the enabled activity details and opted-in public artwork URLs are shared with Discord while activity sharing is running. Stop activity or disable the integrations to stop further sharing.

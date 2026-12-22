@@ -219,11 +219,13 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_vyperia_rpc_SocialNative_publishN
     if (type == 3) style = discordpp::ActivityTypes::Watching;
     if (type == 5) style = discordpp::ActivityTypes::Competing;
     activity.SetType(style);
+    // Discord Social SDK supports an explicit displayed activity name.
+    // Keep the registered Discord application identity, but use the actual tracked app label.
+    auto activityName = fromBytes(env, name);
+    if (!activityName.empty()) activity.SetName(activityName);
+    activity.SetStatusDisplayType(discordpp::StatusDisplayTypes::Name);
     auto title = fromBytes(env, details), caption = fromBytes(env, state);
-    if (!title.empty()) {
-        activity.SetDetails(title);
-        activity.SetStatusDisplayType(discordpp::StatusDisplayTypes::Details);
-    }
+    if (!title.empty()) activity.SetDetails(title);
     if (!caption.empty()) activity.SetState(caption);
     if (start > 0) {
         discordpp::ActivityTimestamps times;
@@ -234,7 +236,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_vyperia_rpc_SocialNative_publishN
     if (!url.empty()) {
         discordpp::ActivityAssets assets;
         assets.SetLargeImage(url);
-        assets.SetLargeText(fromBytes(env, name));
+        assets.SetLargeText(activityName);
         activity.SetAssets(assets);
     }
     const auto gen = generation;

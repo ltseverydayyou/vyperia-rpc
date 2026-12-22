@@ -60,8 +60,6 @@ final class Apps {
     }
 
     static Drawable icon(Context ctx, String pkg) {
-        if (!pkg.isEmpty()) try { return ctx.getPackageManager().getApplicationIcon(pkg); }
-        catch (PackageManager.NameNotFoundException ignored) {}
-        return ctx.getDrawable(R.drawable.ic_rpc);
+        return LauncherIcons.drawable(ctx,pkg,LauncherIcons.current(ctx,pkg));
     }
 }

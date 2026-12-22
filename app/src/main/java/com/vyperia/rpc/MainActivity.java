@@ -337,6 +337,43 @@ public final class MainActivity extends Activity {
         gap(controls, 6);
         toggle(controls, "Show elapsed time", prefs.getBoolean("showTimer", true), on -> prefs.edit().putBoolean("showTimer", on).apply());
         reset = action(controls, "Reset elapsed time", false, () -> service(Monitor.RESET_TIMER));
+        heading(body, "Detailed activity (optional)");
+        LinearLayout smart=panel(body);
+        smart.addView(text("Share richer activity only for the apps you enable here. Details can be visible to Discord viewers when activity sharing is running. Manual activities are unchanged.",12,MUTED,false));
+        toggle(smart,"Roblox game and creator (root)",prefs.getBoolean("detailRoblox",false),on->prefs.edit().putBoolean("detailRoblox",on).apply());
+        action(smart,"Test Roblox locally",false,this::testRobloxDetails);
+        toggle(smart,"TikTok creator, caption and sound",prefs.getBoolean("detailTikTok",false),on->prefs.edit().putBoolean("detailTikTok",on).apply());
+        option(smart,"TikTok Accessibility access",TikTokDetails.connected()?"Connected":"Optional permission needed",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        toggle(smart,"Media title and artist",prefs.getBoolean("detailMedia",false),on->prefs.edit().putBoolean("detailMedia",on).apply());
+        option(smart,"Media session access",MediaDetails.connected()?"Connected":"Optional notification access needed",()->startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        toggle(smart,"Use public activity artwork",prefs.getBoolean("detailArtwork",false),on->prefs.edit().putBoolean("detailArtwork",on).apply());
+        gap(smart,6);
+        smart.addView(text("Local preview can collect the visible TikTok feed without starting Discord activity. Turn it off when finished.",12,MUTED,false));
+        toggle(smart,"Allow local TikTok preview",prefs.getBoolean("detailLocalPreview",false),on->prefs.edit().putBoolean("detailLocalPreview",on).apply());
+        action(smart,"Show local detected details",false,this::previewSmartDetails);
+        smart.addView(text(prefs.getString("detailStatus","No detailed activity detected"),12,MUTED,false));
+
+    }
+
+    private void testRobloxDetails() {
+        Toast.makeText(this,"Checking the local Roblox game log...",Toast.LENGTH_SHORT).show();
+        new Thread(()->{
+            RobloxDetails.Result r=new RobloxDetails().read();
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed())return;
+                SmartDetail d=r.detail();
+                String msg=d==null?r.status():d.title()+"\nBy "+d.creator()+"\n\nLocal preview only. Nothing was published.";
+                new AlertDialog.Builder(this).setTitle("Roblox game detection").setMessage(msg).setPositiveButton("OK",null).show();
+            });
+        }).start();
+    }
+
+    private void previewSmartDetails() {
+        SmartDetail t=prefs.getBoolean("detailTikTok",false)?TikTokDetails.preview():null;
+        SmartDetail m=prefs.getBoolean("detailMedia",false)?MediaDetails.read(this,null):null;
+        String tText=t==null?"TikTok: no fresh accessible feed details.":"TikTok: "+t.title()+"\nBy "+t.creator();
+        String mText=m==null?"Media: no active accessible media session.":"Media: "+m.title()+"\nBy "+m.creator();
+        new AlertDialog.Builder(this).setTitle("Local preview - not published").setMessage(tText+"\n\n"+mText).setPositiveButton("OK",null).show();
     }
 
     private void connection(LinearLayout body) {
@@ -599,12 +636,15 @@ public final class MainActivity extends Activity {
         choose(perApp ? Apps.name(this, pkg) + " · Activity image" : "Large activity image", choices, pos, n -> {
             int i = perApp ? n - 1 : n;
             if (i < 0) {
-                prefs.edit().remove("icon:" + pkg).apply();
+                prefs.edit().remove("icon:" + pkg).remove("launcherIcon:"+pkg).apply();
                 render();
             } else if (i == 2) customImage(pkg);
+            else if (perApp && i == 1) chooseLauncherIcon(pkg);
             else {
                 Runnable save = () -> {
-                    prefs.edit().putString(perApp ? "icon:" + pkg : "iconMode", i == 1 ? RpcPrefs.INSTALLED : RpcPrefs.DEFAULT).apply();
+                    SharedPreferences.Editor edit=prefs.edit().putString(perApp ? "icon:" + pkg : "iconMode", i == 1 ? RpcPrefs.INSTALLED : RpcPrefs.DEFAULT);
+                    if(perApp)edit.remove("launcherIcon:"+pkg);
+                    edit.apply();
                     render();
                 };
                 if (i == 1 && !prefs.getBoolean("iconUploadConsent", false)) allowIcons(save, () -> {});
@@ -613,13 +653,62 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void chooseLauncherIcon(String pkg) {
+        List<LauncherIcons.Choice> variants=LauncherIcons.choices(this,pkg);
+        LinearLayout panel=column();
+        panel.setPadding(dp(16),dp(8),dp(16),dp(8));
+        TextView hint=text("Follow the icon selected in the app, or use one of its built-in variants only in Discord. This does not change the app's launcher settings.",12,MUTED,false);
+        panel.addView(hint);
+        String selected=RpcPrefs.launcherIcon(prefs,pkg);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("App icon - "+Apps.name(this,pkg)).setView(panel).setNegativeButton("Cancel",null).create();
+        Consumer<String> save=component->{
+            dialog.dismiss();
+            Runnable apply=()->{
+                prefs.edit().putString("icon:"+pkg,RpcPrefs.INSTALLED)
+                    .putString("launcherIcon:"+pkg,component).apply();
+                drawnIcon="";
+                render();
+            };
+            if(!prefs.getBoolean("iconUploadConsent",false))allowIcons(apply,()->{});
+            else apply.run();
+        };
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout rows=column();
+        scroll.addView(rows);
+        panel.addView(scroll,lp(-1,Math.min(300,Math.max(100,50*(variants.size()+1)))));
+        LauncherIcons.Choice active=LauncherIcons.current(this,pkg);
+        launcherIconRow(rows,pkg,active,"Follow selected launcher icon",active.label(),selected.isEmpty(),()->save.accept(""));
+        for(LauncherIcons.Choice variant:variants){
+            launcherIconRow(rows,pkg,variant,variant.label(),variant.enabled()?"Currently enabled":"Built-in alternate",selected.equals(variant.component()),()->save.accept(variant.component()));
+        }
+        dialog.show();
+    }
+
+    private void launcherIconRow(LinearLayout parent,String pkg,LauncherIcons.Choice choice,String label,String caption,boolean selected,Runnable action) {
+        LinearLayout item=row();
+        item.setGravity(Gravity.CENTER_VERTICAL);
+        item.setPadding(dp(6),dp(5),dp(6),dp(5));
+        ImageView image=new ImageView(this);
+        image.setImageDrawable(LauncherIcons.drawable(this,pkg,choice));
+        item.addView(image,lp(42,42));
+        LinearLayout words=column();
+        words.setPadding(dp(10),0,0,0);
+        words.addView(text(label,14,WHITE,true));
+        words.addView(text(caption,12,MUTED,false));
+        item.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+        if(selected)item.addView(text("Selected",12,BLUE,true));
+        item.setBackground(ripple(PANEL,dp(8),0));
+        item.setOnClickListener(v->action.run());
+        parent.addView(item,lp(-1,52));
+    }
+
     private void customImage(String pkg) {
         EditText value = field(RpcPrefs.iconReference(prefs, pkg), "HTTPS URL or asset key", 512);
         showInput("Activity image", "Use a public HTTPS image or an asset key from your Discord application.", value, text -> {
             String ref = RpcPrefs.safeImage(text);
             if (ref.isEmpty()) { toast("Enter a public HTTPS URL or a Discord asset key."); return; }
             if (pkg.isEmpty()) prefs.edit().putString("image", ref).putString("iconMode", RpcPrefs.CUSTOM).apply();
-            else prefs.edit().putString("icon:" + pkg, "image:" + ref).apply();
+            else prefs.edit().putString("icon:" + pkg, "image:" + ref).remove("launcherIcon:"+pkg).apply();
             render();
         });
     }
@@ -649,7 +738,7 @@ public final class MainActivity extends Activity {
         io.execute(() -> {
             boolean ok = false;
             try {
-                byte[] png = IconResolver.render(this, pkg);
+                byte[] png = IconResolver.render(this,pkg,LauncherIcons.select(this,pkg,RpcPrefs.launcherIcon(prefs,pkg)));
                 try (OutputStream out = getContentResolver().openOutputStream(dest)) {
                     if (out == null) throw new IOException("File provider unavailable");
                     out.write(png);
@@ -671,7 +760,7 @@ public final class MainActivity extends Activity {
         gap(panel, 8);
         panel.addView(output);
         Runnable sample = () -> {
-            String preview = Presence.render(input.getText().toString(), RpcPrefs.fields(this, prefs, previewName()));
+            String preview = Presence.uniqueLine(previewName(),Presence.render(input.getText().toString(), RpcPrefs.fields(this, prefs, previewName())));
             output.setText(preview.isEmpty() ? "Line hidden" : preview);
         };
         input.addTextChangedListener(watcher(x -> sample.run()));
@@ -816,11 +905,12 @@ public final class MainActivity extends Activity {
         String mode = RpcPrefs.iconMode(prefs, pkg);
         String draw = mode.equals(RpcPrefs.INSTALLED) ? pkg : "";
         String address = mode.equals(RpcPrefs.CUSTOM) ? RpcPrefs.iconReference(prefs, pkg) : "";
-        String key = mode + "|" + draw + "|" + address;
+        LauncherIcons.Choice choice=LauncherIcons.select(this,draw,RpcPrefs.launcherIcon(prefs,draw));
+        String key = mode + "|" + draw + "|" + choice.key() + "|" + address;
         if (!drawnIcon.equals(key)) {
             drawnIcon = key;
             imageMissing = false;
-            picture.setImageDrawable(Apps.icon(this, draw));
+            picture.setImageDrawable(LauncherIcons.drawable(this,draw,choice));
             if (address.startsWith("https://")) loadImage(key, address);
         }
         String source = Monitor.running && !detected.isEmpty() ? prefs.getString("iconStatus", "")

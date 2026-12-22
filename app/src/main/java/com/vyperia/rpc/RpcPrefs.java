@@ -54,6 +54,12 @@ final class RpcPrefs {
         return pkg.isEmpty() ? "" : p.getString("icon:" + pkg, "");
     }
 
+    static String launcherIcon(SharedPreferences p,String pkg) {
+        return pkg.isEmpty()?"":p.getString("launcherIcon:"+pkg,"");
+    }
+    static boolean preferAppImage(SharedPreferences p,String pkg) {
+        return !iconOverride(p,pkg).isEmpty();
+    }
     static String iconMode(SharedPreferences p, String pkg) {
         String rule = iconOverride(p, pkg);
         if (rule.equals(DEFAULT) || rule.equals(INSTALLED)) return rule;

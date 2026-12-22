@@ -33,6 +33,7 @@ public final class Monitor extends Service {
     private SharedPreferences prefs;
     private UsageStatsManager usage;
     private IconResolver icons;
+    private DetailEngine details;
     private RpcTransport rpc;
     private String mode = "", current = "", note = "";
     private long app, since, scanEnd, nextConnect, connectAt, stopAt, clearedAt;
@@ -68,6 +69,7 @@ public final class Monitor extends Service {
         prefs = getSharedPreferences(PREF, MODE_PRIVATE);
         usage = getSystemService(UsageStatsManager.class);
         icons = new IconResolver(this, prefs);
+        details = new DetailEngine(this,prefs);
         NotificationChannel channel = new NotificationChannel("monitor", "Discord activity", NotificationManager.IMPORTANCE_LOW);
         getSystemService(NotificationManager.class).createNotificationChannel(channel);
     }
@@ -281,11 +283,18 @@ public final class Monitor extends Service {
 
         String pkg = manual ? prefs.getString("manualIconPkg", "") : current;
         String name = manual ? RpcPrefs.name(prefs) : Apps.name(this, pkg);
-        IconResolver.Image icon = name.isEmpty() ? new IconResolver.Image("", "")
+        SmartDetail smart=details.resolve(pkg,!manual&&!paused&&!locked&&!name.isEmpty(),()->{
+            if(running&&!finishing&&lastStatus==null)schedule();
+        });
+        boolean artwork=prefs.getBoolean("detailArtwork",false)&&!RpcPrefs.preferAppImage(prefs,pkg);
+        String smartImage=smart!=null&&artwork?smart.image():"";
+        IconResolver.Image icon = !smartImage.isEmpty() ? new IconResolver.Image(smartImage,"Public activity artwork")
+            : name.isEmpty() ? new IconResolver.Image("", "")
             : icons.resolve(pkg, live && !paused, () -> main.post(() -> {
                 if (running && !finishing && lastStatus == null) schedule();
             }));
         Presence desired = paused || name.isEmpty() ? null : RpcPrefs.build(this, prefs, name, since, icon.reference());
+        if(desired!=null&&smart!=null)desired=smart.decorate(desired,artwork,prefs.getBoolean("showTimer",true));
         publishPreview(pkg, name, desired, icon.status());
         if (!live) return;
         if (queue.ready(desired, now)) send(desired, now);
@@ -390,6 +399,7 @@ public final class Monitor extends Service {
             rpc.close();
         }
         if (icons != null) icons.close();
+        if(details!=null)details.close();
         publishPreview("", "", null, "");
         prefs.edit().putBoolean("enabled", false).putString("publishStatus", "Stopped")
             .putString("rpcStatus", lastStatus == null ? "Monitoring stopped" : lastStatus).apply();

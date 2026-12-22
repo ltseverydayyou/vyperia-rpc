@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+ android:description="@string/tiktok_detail_access"
+ android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewScrolled"
+ android:packageNames="com.zhiliaoapp.musically,com.ss.android.ugc.trill"
+ android:accessibilityFeedbackType="feedbackGeneric"
+ android:accessibilityFlags="flagReportViewIds"
+ android:canRetrieveWindowContent="true"
+ android:notificationTimeout="800"/>

@@ -49,9 +49,10 @@ final class IconResolver {
         if (closed) return new Image("", "Discord application icon");
 
         String key;
+        LauncherIcons.Choice choice=LauncherIcons.select(ctx,pkg,RpcPrefs.launcherIcon(prefs,pkg));
         try {
             long version = ctx.getPackageManager().getPackageInfo(pkg, 0).lastUpdateTime;
-            key = "installed:v2:" + pkg + ":" + version + ":" + prefs.getBoolean("iconAltConsent", false);
+            key = "installed:v3:" + pkg + ":" + version + ":" + choice.key() + ":" + prefs.getBoolean("iconAltConsent", false);
         } catch (Exception e) {
             return new Image("", "Discord icon · app is unavailable");
         }
@@ -74,7 +75,7 @@ final class IconResolver {
             String ready = "", error = "";
             try {
                 if (allowed(pkg)) {
-                    byte[] png = render(ctx, pkg);
+                    byte[] png = render(ctx, pkg, choice);
                     if (allowed(pkg)) {
                         if (prefs.getBoolean("iconAltConsent", false)) {
                             try { ready = upload(png, true); }
@@ -87,7 +88,7 @@ final class IconResolver {
                     }
                 }
             } catch (Exception e) { error = failure(e); }
-            if (!closed && allowed(pkg)) {
+            if (!closed && allowed(pkg) && choice.key().equals(LauncherIcons.select(ctx,pkg,RpcPrefs.launcherIcon(prefs,pkg)).key())) {
                 SharedPreferences.Editor edit = cache.edit();
                 if (!ready.isEmpty()) edit.putString(key, ready).putLong(key + ".time", System.currentTimeMillis())
                     .remove(key + ".retry").remove(key + ".error");
@@ -111,7 +112,11 @@ final class IconResolver {
     }
 
     static byte[] render(Context ctx, String pkg) throws Exception {
-        Drawable icon = ctx.getPackageManager().getApplicationIcon(pkg);
+        return render(ctx,pkg,LauncherIcons.current(ctx,pkg));
+    }
+
+    static byte[] render(Context ctx,String pkg,LauncherIcons.Choice choice) throws Exception {
+        Drawable icon = LauncherIcons.drawable(ctx,pkg,choice);
         Bitmap bitmap = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888);
         try {
             int width = icon.getIntrinsicWidth(), height = icon.getIntrinsicHeight();

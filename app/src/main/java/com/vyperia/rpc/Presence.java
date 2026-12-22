@@ -4,6 +4,19 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 record Presence(String name, String details, String state, long start, String image, int type) {
+    Presence {
+        name=limit(name,128);
+        details=uniqueLine(name,details);
+        state=uniqueLine(name,state);
+    }
+    static String uniqueLine(String name,String value) {
+        String line=limit(value,128);
+        if(name.isEmpty())return line;
+        if(line.equalsIgnoreCase(name)||line.equalsIgnoreCase("Playing "+name)
+            ||line.equalsIgnoreCase("Watching "+name)||line.equalsIgnoreCase("Listening to "+name)
+            ||line.equalsIgnoreCase("Competing in "+name))return "";
+        return line;
+    }
     private static final Pattern FIELD = Pattern.compile("\\{(app|phone|model|android|api|battery)\\}");
 
     record Fields(String app, String phone, String model, String android, String api, String battery) {

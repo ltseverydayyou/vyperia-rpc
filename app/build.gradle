@@ -16,8 +16,8 @@ android {
         applicationId 'com.vyperia.rpc'
         minSdk 29
         targetSdk 36
-        versionCode 9
-        versionName '1.1.1'
+        versionCode 12
+        versionName '1.2.2'
         manifestPlaceholders = [discordApplicationId: discordId]
         ndk { abiFilters 'arm64-v8a' }
         externalNativeBuild {

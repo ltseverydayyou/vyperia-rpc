@@ -8,7 +8,7 @@ Vyperia RPC shares a chosen Android activity with Discord on Android 10 and newe
 2. Open **Activity**. Choose **Manual activity** or **Follow tracked apps**. The second option needs Android Usage Access.
 3. Select games or apps under **Apps**. Return to **Activity** and tap **Start activity**.
 
-The Activity screen distinguishes a connected session, an activity waiting for a reply, and an activity acknowledged by Discord. The registered Discord application name can appear above the configured details and state. Your Discord settings govern who can see an activity.
+The Activity screen distinguishes a connected session, an activity waiting for a reply, and an activity acknowledged by Discord. The activity display name follows the selected app (or manual activity name), while the registered Discord application identity stays unchanged. Your Discord settings govern who can see an activity.
 
 ## Customize
 
@@ -36,3 +36,7 @@ DISCORD_APPLICATION_ID=YOUR_APPLICATION_ID bash tools/build-social-termux.sh /sd
 The local edition is an optional compatibility path and requires an Android Discord client exposing its RPC service. The full edition uses the official Social SDK for standalone account presence. The SDK can acknowledge an activity update. Clearing an activity returns no receipt. Vyperia requests a clear before shutting the session down.
 
 [Privacy policy](PRIVACY.md)
+
+## Detailed activity (optional)
+
+Enable Roblox, TikTok or media metadata independently on the Activity page. Roblox uses the locally filtered native join/leave logs and public metadata (requires root; never asks for a cookie). TikTok works only on supported visible feed controls and needs optional Accessibility permission. Captions are not always exposed, so it falls back to creator or sound. Other apps use active media sessions with optional notification access. Local preview never starts Discord presence. Detailed public artwork is separately opt-in and uses public allowlisted HTTPS URLs only.
