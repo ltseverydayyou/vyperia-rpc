@@ -21,6 +21,6 @@ Do not use Discord integrations if you are below Discord's minimum age for your 
 
 ## Contact and rights
 
-For privacy requests or questions, contact the maintainer through a confidential issue in the [Vyperia RPC project](https://gitlab.com/ltseverydayyou/vyperia-rpc/-/issues/new). Do not include passwords, tokens or other secrets in an issue. The maintainer does not have access to users' locally stored settings or OAuth sessions. You may exercise applicable privacy rights by contacting the maintainer, or Discord or the image host for their own processing.
+For privacy requests or questions, contact the maintainer through a confidential issue in the [Vyperia RPC project](https://github.com/ltseverydayyou/vyperia-rpc/issues/new). Do not include passwords, tokens or other secrets in an issue. The maintainer does not have access to users' locally stored settings or OAuth sessions. You may exercise applicable privacy rights by contacting the maintainer, or Discord or the image host for their own processing.
 
 Third-party policies: [Discord Privacy Policy](https://discord.com/privacy), [Discord Terms of Service](https://discord.com/terms), [Litterbox](https://litterbox.catbox.moe/) [Catbox](https://catbox.moe/) and [TempFile](https://tempfile.org/privacy).
