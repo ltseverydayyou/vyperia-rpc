@@ -116,8 +116,8 @@ final class SocialNative {
     }
 
     static boolean publish(Presence data) {
-        if (data == null) return publishNative(null, null, null, 0, null, 0);
-        return publishNative(utf8(data.name()), utf8(data.details()), utf8(data.state()), data.start(), utf8(data.image()), data.type());
+        if (data == null) return publishNative(null,null,null,0,null,0,0,null,null,null);
+        return publishNative(utf8(data.name()), utf8(data.details()), utf8(data.state()), data.start(), utf8(data.image()), data.type(), data.end(),utf8(data.largeText()),utf8(data.smallImage()),utf8(data.smallText()));
     }
 
     private static byte[] utf8(String text) { return text.getBytes(StandardCharsets.UTF_8); }
@@ -129,7 +129,7 @@ final class SocialNative {
     static native int connectionState();
     private static native String status();
     static native void connect(long id);
-    private static native boolean publishNative(byte[] name, byte[] details, byte[] state, long start, byte[] image, int type);
+    private static native boolean publishNative(byte[] name, byte[] details, byte[] state, long start, byte[] image, int type,long end,byte[] largeText,byte[] smallImage,byte[] smallText);
     static native int takeResult();
     static native void onlineStatus(int status);
     static native void disconnect();

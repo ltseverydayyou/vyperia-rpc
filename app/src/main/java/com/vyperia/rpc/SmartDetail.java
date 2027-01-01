@@ -5,7 +5,9 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 /** Process-local metadata, never a browsing-history store. */
-record SmartDetail(String title, String creator, String image, String key, int type, long startSeconds) {
+record SmartDetail(String title, String creator, String image, String key, int type, long startSeconds, Rich rich) {
+    record Rich(String details,String state,Long start,Long end,String large,String largeText,String small,String smallText) {}
+    SmartDetail(String title,String creator,String image,String key,int type,long startSeconds){this(title,creator,image,key,type,startSeconds,null);}
     static final int PLAYING=0, LISTENING=2, WATCHING=3;
     SmartDetail {
         title=Presence.limit(title,128); creator=Presence.limit(creator,120);
@@ -14,9 +16,15 @@ record SmartDetail(String title, String creator, String image, String key, int t
     Presence decorate(Presence base, boolean artwork, boolean timer) {
         String desc=title.isEmpty()?base.details():title;
         String state=creator.isEmpty()?base.state():"By "+creator;
-        return new Presence(base.name(),Presence.limit(desc,128),Presence.limit(state,128),
-            timer?(startSeconds>0?startSeconds:base.start()):0,
-            artwork&&!image.isEmpty()?image:base.image(),type);
+        long start=timer?(startSeconds>0?startSeconds:base.start()):0;
+        String large=artwork&&!image.isEmpty()?image:base.image();
+        if(rich==null)return new Presence(base.name(),desc,state,start,large,type);
+        if(rich.details()!=null)desc=rich.details();
+        if(rich.state()!=null)state=rich.state();
+        if(timer&&rich.start()!=null)start=rich.start();
+        long end=timer&&rich.end()!=null?rich.end():0;
+        if(end>0&&start>end)start=0;
+        return new Presence(base.name(),desc,state,start,artwork&&rich.large()!=null?rich.large():large,type,end,artwork&&rich.largeText()!=null?rich.largeText():base.name(),artwork&&rich.small()!=null?rich.small():"",artwork&&rich.smallText()!=null?rich.smallText():"");
     }
     static String publicArtwork(String input) {
         if(input==null||input.length()>512)return "";

@@ -24,14 +24,16 @@ final class DetailEngine {
     }
     SmartDetail resolve(String pkg,boolean allowed,Runnable changed) {
         String kind=allowed&&!pkg.isEmpty()?kind(pkg):"";
-        String wanted=kind.isEmpty()?"":pkg+":"+kind;
+        boolean gameRpc="roblox".equals(kind)&&p.getBoolean("detailRobloxRpc",false);
+        boolean gameArtwork=gameRpc&&RpcPrefs.robloxArtwork(p,pkg);
+        String wanted=kind.isEmpty()?"":pkg+":"+kind+":"+gameRpc+":"+gameArtwork;
         long now=SystemClock.elapsedRealtime();
         if(!target.equals(wanted)){
             target=wanted;latest=null;expires=next=0;++generation;status(wanted.isEmpty()?"Ordinary app presence":"Checking detailed activity...");
         }
         if(wanted.isEmpty()||closed)return null;
         if(!busy&&now>=next){
-            next=now+("roblox".equals(kind)?9000:4000);
+            next=now+("roblox".equals(kind)?(gameRpc?3000:9000):4000);
             if("tiktok".equals(kind)){
                 TikTokDetails.request();
                 accept(TikTokDetails.current(pkg),TikTokDetails.connected()?"TikTok feed details when available.":"Enable TikTok Accessibility service.",now);
@@ -39,7 +41,7 @@ final class DetailEngine {
                 busy=true;int gen=generation;
                 exec.submit(()->{
                     RobloxDetails.Result result;
-                    if("roblox".equals(kind))result=roblox.read();
+                    if("roblox".equals(kind))result=roblox.read(gameRpc,gameArtwork);
                     else{SmartDetail d=MediaDetails.read(ctx,pkg);result=new RobloxDetails.Result(d,MediaDetails.connected()?"Media session details when available.":"Enable media notification access.");}
                     main.post(()->{
                         busy=false;
@@ -54,7 +56,7 @@ final class DetailEngine {
         return now<expires?latest:null;
     }
     private void accept(SmartDetail found,String msg,long now){
-        if(found!=null&&latest!=null&&found.key().equals(latest.key()))found=new SmartDetail(found.title(),found.creator(),found.image(),found.key(),found.type(),latest.startSeconds());
+        if(found!=null&&latest!=null&&found.key().equals(latest.key()))found=new SmartDetail(found.title(),found.creator(),found.image(),found.key(),found.type(),latest.startSeconds(),found.rich());
         latest=found;expires=now+25_000;status(msg);
     }
     private void status(String msg){if(!msg.equals(p.getString("detailStatus","")))p.edit().putString("detailStatus",msg).apply();}

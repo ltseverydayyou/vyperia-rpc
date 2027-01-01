@@ -57,6 +57,7 @@ final class RpcPrefs {
     static String launcherIcon(SharedPreferences p,String pkg) {
         return pkg.isEmpty()?"":p.getString("launcherIcon:"+pkg,"");
     }
+    static boolean robloxArtwork(SharedPreferences p,String pkg){return "com.roblox.client".equals(pkg)&&p.getBoolean("detailRoblox",false)&&p.getBoolean("detailRobloxRpc",false)&&p.getBoolean("detailRobloxArtwork",true);}
     static boolean preferAppImage(SharedPreferences p,String pkg) {
         return !iconOverride(p,pkg).isEmpty();
     }

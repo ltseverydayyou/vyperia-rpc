@@ -206,7 +206,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_vyperia_rpc_SocialNative_connect(JNIE
 }
 
 extern "C" JNIEXPORT jboolean JNICALL Java_com_vyperia_rpc_SocialNative_publishNative(JNIEnv* env, jclass, jbyteArray name,
-    jbyteArray details, jbyteArray state, jlong start, jbyteArray image, jint type) {
+    jbyteArray details, jbyteArray state, jlong start, jbyteArray image, jint type, jlong end, jbyteArray largeText, jbyteArray smallImage, jbyteArray smallText) {
     if (!client || !wanted || connection != 2) return JNI_FALSE;
     result = 0;
     if (!name) {
@@ -227,16 +227,18 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_vyperia_rpc_SocialNative_publishN
     auto title = fromBytes(env, details), caption = fromBytes(env, state);
     if (!title.empty()) activity.SetDetails(title);
     if (!caption.empty()) activity.SetState(caption);
-    if (start > 0) {
+    if (start > 0 || end > 0) {
         discordpp::ActivityTimestamps times;
-        times.SetStart(static_cast<uint64_t>(start) * 1000);
+        if(start>0) times.SetStart(static_cast<uint64_t>(start) * 1000);
+        if(end>0) times.SetEnd(static_cast<uint64_t>(end) * 1000);
         activity.SetTimestamps(times);
     }
     auto url = fromBytes(env, image);
-    if (!url.empty()) {
+    auto small = fromBytes(env, smallImage);
+    if (!url.empty() || !small.empty()) {
         discordpp::ActivityAssets assets;
-        assets.SetLargeImage(url);
-        assets.SetLargeText(activityName);
+        if(!url.empty()){assets.SetLargeImage(url);assets.SetLargeText(fromBytes(env,largeText));}
+        if(!small.empty()){assets.SetSmallImage(small);assets.SetSmallText(fromBytes(env,smallText));}
         activity.SetAssets(assets);
     }
     const auto gen = generation;

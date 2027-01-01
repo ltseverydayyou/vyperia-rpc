@@ -341,6 +341,9 @@ public final class MainActivity extends Activity {
         LinearLayout smart=panel(body);
         smart.addView(text("Share richer activity only for the apps you enable here. Details can be visible to Discord viewers when activity sharing is running. Manual activities are unchanged.",12,MUTED,false));
         toggle(smart,"Roblox game and creator (root)",prefs.getBoolean("detailRoblox",false),on->prefs.edit().putBoolean("detailRoblox",on).apply());
+        toggle(smart,"Roblox in-game rich presence (BloxstrapRPC)",prefs.getBoolean("detailRobloxRpc",false),on->{prefs.edit().putBoolean("detailRobloxRpc",on).putBoolean("detailRoblox",on||prefs.getBoolean("detailRoblox",false)).apply();render();});
+        smart.addView(text("Optional: games can supply custom Discord activity text, timers and artwork. Only enabled activity is shared.",12,MUTED,false));
+        if(prefs.getBoolean("detailRobloxRpc",false))toggle(smart,"Use Roblox game and map artwork",prefs.getBoolean("detailRobloxArtwork",true),on->prefs.edit().putBoolean("detailRobloxArtwork",on).apply());
         action(smart,"Test Roblox locally",false,this::testRobloxDetails);
         toggle(smart,"TikTok creator, caption and sound",prefs.getBoolean("detailTikTok",false),on->prefs.edit().putBoolean("detailTikTok",on).apply());
         option(smart,"TikTok Accessibility access",TikTokDetails.connected()?"Connected":"Optional permission needed",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
@@ -358,11 +361,13 @@ public final class MainActivity extends Activity {
     private void testRobloxDetails() {
         Toast.makeText(this,"Checking the local Roblox game log...",Toast.LENGTH_SHORT).show();
         new Thread(()->{
-            RobloxDetails.Result r=new RobloxDetails().read();
+            RobloxDetails.Result r=new RobloxDetails().read(prefs.getBoolean("detailRobloxRpc",false),RpcPrefs.robloxArtwork(prefs,"com.roblox.client"));
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;
                 SmartDetail d=r.detail();
-                String msg=d==null?r.status():d.title()+"\nBy "+d.creator()+"\n\nLocal preview only. Nothing was published.";
+                String msg=r.status();
+                if(d!=null){Presence preview=d.decorate(new Presence("Roblox","","",d.startSeconds(),d.image(),0),RpcPrefs.robloxArtwork(prefs,"com.roblox.client")||!prefs.getBoolean("detailRobloxRpc",false)&&prefs.getBoolean("detailArtwork",false),prefs.getBoolean("showTimer",true));msg+="\n\n"+preview.details()+"\n"+preview.state()+"\nArtwork: "+(preview.image().isEmpty()?"Default icon":preview.image().equals(d.image())?"Game icon":"Map image");}
+                msg+="\n\nLocal preview only. Nothing was published.";
                 new AlertDialog.Builder(this).setTitle("Roblox game detection").setMessage(msg).setPositiveButton("OK",null).show();
             });
         }).start();

@@ -83,9 +83,8 @@ final class LocalRpc implements RpcTransport {
                 activity = new JSONObject().put("type", data.type()).put("name", data.name());
                 if (!data.details().isEmpty()) activity.put("details", data.details());
                 if (!data.state().isEmpty()) activity.put("state", data.state());
-                if (data.start() > 0) activity.put("timestamps", new JSONObject().put("start", data.start()));
-                if (!data.image().isEmpty()) activity.put("assets", new JSONObject()
-                    .put("large_image", data.image()).put("large_text", data.name()));
+                if(data.start()>0||data.end()>0){JSONObject times=new JSONObject();if(data.start()>0)times.put("start",data.start());if(data.end()>0)times.put("end",data.end());activity.put("timestamps",times);}
+                if(!data.image().isEmpty()||!data.smallImage().isEmpty()){JSONObject assets=new JSONObject();if(!data.image().isEmpty())assets.put("large_image",data.image()).put("large_text",data.largeText());if(!data.smallImage().isEmpty())assets.put("small_image",data.smallImage()).put("small_text",data.smallText());activity.put("assets",assets);}
             }
             pending = UUID.randomUUID().toString();
             JSONObject frame = new JSONObject().put("cmd", "SET_ACTIVITY").put("nonce", pending)

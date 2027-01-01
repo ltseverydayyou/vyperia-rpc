@@ -3,11 +3,13 @@ package com.vyperia.rpc;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-record Presence(String name, String details, String state, long start, String image, int type) {
+record Presence(String name, String details, String state, long start, String image, int type, long end, String largeText, String smallImage, String smallText) {
+    Presence(String name,String details,String state,long start,String image,int type){this(name,details,state,start,image,type,0,name,"","");}
     Presence {
         name=limit(name,128);
         details=uniqueLine(name,details);
         state=uniqueLine(name,state);
+        largeText=limit(largeText,128); smallText=limit(smallText,128); smallImage=smallImage==null?"":smallImage;
     }
     static String uniqueLine(String name,String value) {
         String line=limit(value,128);

@@ -286,8 +286,9 @@ public final class Monitor extends Service {
         SmartDetail smart=details.resolve(pkg,!manual&&!paused&&!locked&&!name.isEmpty(),()->{
             if(running&&!finishing&&lastStatus==null)schedule();
         });
-        boolean artwork=prefs.getBoolean("detailArtwork",false)&&!RpcPrefs.preferAppImage(prefs,pkg);
-        String smartImage=smart!=null&&artwork?smart.image():"";
+        boolean robloxRpc="com.roblox.client".equals(pkg)&&prefs.getBoolean("detailRobloxRpc",false);
+        boolean artwork=robloxRpc?RpcPrefs.robloxArtwork(prefs,pkg):prefs.getBoolean("detailArtwork",false)&&!RpcPrefs.preferAppImage(prefs,pkg);
+        String smartImage=smart!=null&&artwork?(smart.rich()!=null&&smart.rich().large()!=null?smart.rich().large():smart.image()):"";
         IconResolver.Image icon = !smartImage.isEmpty() ? new IconResolver.Image(smartImage,"Public activity artwork")
             : name.isEmpty() ? new IconResolver.Image("", "")
             : icons.resolve(pkg, live && !paused, () -> main.post(() -> {
